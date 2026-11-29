@@ -348,8 +348,10 @@ def fabrication_assist_run(
             else:
                 subprocess_requested_but_disabled = True
 
+        # assist()'s first parameter is `user_text`; passing objective= raised TypeError on every call, so the
+        # tool had never produced a result (found by the live tool sweep).
         result = assist(
-            objective=objective,
+            objective,
             session_path=sp,
             runner=runner,
         )

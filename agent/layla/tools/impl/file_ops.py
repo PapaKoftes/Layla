@@ -1270,14 +1270,21 @@ def merge_pdf(paths: list, output: str) -> dict:
         if not inside_sandbox(Path(p)):
             return {"ok": False, "error": f"Path outside sandbox: {p}"}
     try:
-        from pypdf import PdfMerger
-        merger = PdfMerger()
+        # PdfWriter.append (pypdf >= 3). PdfMerger was removed in pypdf 5, and its ImportError was reported as
+        # "pypdf not installed" while pypdf 7 WAS installed — merge_pdf never worked on a current install.
+        from pypdf import PdfWriter
+        writer = PdfWriter()
+        merged = 0
         for p in paths:
             if Path(p).exists():
-                merger.append(str(p))
-        merger.write(str(out))
-        merger.close()
-        return {"ok": True, "output": str(out), "merged": len(paths)}
+                writer.append(str(p))
+                merged += 1
+        if not merged:
+            return {"ok": False, "error": "none of the given PDFs exist"}
+        with open(out, "wb") as fh:
+            writer.write(fh)
+        writer.close()
+        return {"ok": True, "output": str(out), "merged": merged}
     except ImportError:
         return {"ok": False, "error": "pypdf not installed: pip install pypdf"}
     except Exception as e:

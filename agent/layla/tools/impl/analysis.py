@@ -324,7 +324,13 @@ def plot_chart(
     - pie: {"labels": [...], "values": [...]}
     - histogram: {"values": [...], "bins": 20}
     - heatmap: {"matrix": [[...], ...], "row_labels": [...], "col_labels": [...]}
+    A bare list of numbers is accepted as {"values": [...]} (a model often passes one; it used to fail with
+    "'list' object has no attribute 'get'").
     """
+    if isinstance(data, (list, tuple)):
+        data = {"values": list(data)}
+    if not isinstance(data, dict):
+        return {"ok": False, "error": "data must be an object like {\"labels\": [...], \"values\": [...]} or a list of numbers"}
     try:
         import matplotlib
         matplotlib.use("Agg")  # non-interactive backend, always safe
@@ -715,6 +721,8 @@ def translate_text(text: str, target_lang: str = "en", source_lang: str = "auto"
         return {"ok": True, "method": "google-translate", "source_lang": source_lang, "target_lang": target_lang, "translated": translated, "original_chars": len(text)}
     except ImportError:
         pass
+    except Exception as e:  # rate limit / network / service error: report it, never raise out of the tool
+        return {"ok": False, "method": "google-translate", "error": f"translation service error: {e}"[:400]}
     # Fallback: LibreTranslate public API
     try:
         import json as _json

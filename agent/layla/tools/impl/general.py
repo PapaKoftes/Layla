@@ -865,6 +865,13 @@ def timestamp_convert(value: str | int | float, input_format: str = "auto", outp
                 except ValueError:
                     continue
         if dt is None:
+            # ISO 8601 with a "Z" or "+hh:mm" offset ("2026-01-01T00:00:00Z" was "Cannot parse").
+            try:
+                _iso = _dt.datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+                dt = _iso.astimezone(_dt.timezone.utc).replace(tzinfo=None) if _iso.tzinfo else _iso
+            except ValueError:
+                pass
+        if dt is None:
             return {"ok": False, "error": f"Cannot parse '{value}'"}
         if output_format == "iso":
             result = dt.isoformat()
