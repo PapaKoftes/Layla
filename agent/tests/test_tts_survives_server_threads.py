@@ -20,6 +20,10 @@ def test_pyttsx3_synthesis_from_several_threads_including_concurrently():
     pytest.importorskip("pyttsx3")
     from services.infrastructure import tts
 
+    first = tts._pyttsx3_in_subprocess("Voice check.")
+    if not first or len(first) <= 1000:
+        # CI's Windows runner has SAPI but no installed voice: every synthesis is a 46-byte empty WAV header.
+        pytest.skip(f"no SAPI voice can synthesize on this machine (got {len(first) if first else first} bytes)")
     results = []
 
     def speak(i):
