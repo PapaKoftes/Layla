@@ -63,6 +63,12 @@ def _handle_write_file(intent: str, goal: str, ctx: DispatchContext) -> Dispatch
         content = ""
 
     lab_root = state.get("research_lab_root") or ""
+    if not lab_root:
+        # a path taken from the goal text skipped the decision-time anchoring; same single owner
+        from services.tools.path_anchor import anchor_relative_paths
+
+        path = (anchor_relative_paths({"tool": "write_file", "args": {"path": path}}, workspace)
+                or {"args": {"path": path}})["args"]["path"]
     if lab_root and workspace and not Path(path).is_absolute():
         path = str(Path(workspace) / path)
 

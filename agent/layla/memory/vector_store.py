@@ -1028,6 +1028,17 @@ def search_with_hyde(query: str, k: int = 5, fallback: bool = True) -> list[dict
     Dramatically improves recall when query phrasing doesn't match document language.
     Falls back to standard dense search if LLM is unavailable or too slow.
     """
+    # Nothing to search, nothing to generate: live, every turn on a fresh install paid this extra model call
+    # (a 120-token reply) for a vector store with no rows. And ask about the operator's words, not the
+    # "[Active workspace: <path>]" line in front of them.
+    try:
+        if not _vector_enabled() or _get_chroma_collection().count() == 0:
+            return search_similar(embed(query), k=k) if fallback and _vector_enabled() else []
+        from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+        query = strip_enrichment_prefix(query) or query
+    except Exception as _exc:
+        logger.debug("hyde precheck: %s", _exc)
     try:
         from services.llm.llm_gateway import run_completion
         hyp_prompt = (

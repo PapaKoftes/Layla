@@ -149,3 +149,17 @@ def test_all_dangerous_tools_have_schemas():
 def test_schema_count_is_at_least_33():
     from services.tools.tool_args import TOOL_SCHEMAS
     assert len(TOOL_SCHEMAS) >= 33, f"Expected >= 33 schemas, got {len(TOOL_SCHEMAS)}"
+
+
+def test_shell_accepts_every_shape_its_handler_accepts(monkeypatch):
+    """Live: the forced shell call sent a command string and was rejected here, though
+    tool_dispatch._handle_shell takes argv (list or string), "command" or "cmd" - so the approval
+    gate was never reached and the reply guessed the output."""
+    _enabled(monkeypatch)
+    from services.tools.tool_args import validate_tool_args
+
+    for ok in ({"argv": ["git", "--version"]}, {"argv": "git --version"},
+               {"command": "git --version"}, {"cmd": "git --version", "cwd": "/w"}):
+        assert validate_tool_args("shell", ok) is None, ok
+    for bad in ({}, {"cwd": "/w"}, {"command": "  "}, {"argv": []}, {"argv": ["git", 1]}, {"command": 5}):
+        assert validate_tool_args("shell", bad) is not None, bad

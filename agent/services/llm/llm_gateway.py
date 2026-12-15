@@ -734,6 +734,19 @@ def _get_llm():
 
 def prewarm_llm() -> None:
     """Load the LLM in a background thread at startup so first request is instant."""
+    # Only for the in-process backend. Live (llama_server_url set): startup loaded the GGUF in-process anyway,
+    # a second copy of the model in RAM/VRAM beside the server that actually answers (it failed there only
+    # because llama-cpp-python could not read Qwen4).
+    try:
+        import runtime_safety
+        from services.llm.inference_router import inference_backend_uses_local_gguf
+
+        if not inference_backend_uses_local_gguf(runtime_safety.load_config()):
+            logger.info("LLM pre-warm skipped: inference runs on a remote server")
+            return
+    except Exception as e:
+        logger.debug("prewarm backend check: %s", e)
+
     def _load():
         try:
             with _llm_lock:

@@ -359,6 +359,18 @@ def _guidance_constrain(text: str, intent: str) -> str | None:
 
 # ── Main optimizer ────────────────────────────────────────────────────────────
 
+_ENRICHMENT_PREFIX = re.compile(r"^(?:[ \t]*(?:\[[^\]\n]*\][ \t]*)+\n)+")
+
+
+def strip_enrichment_prefix(text: str) -> str:
+    """The operator's own words: drop the leading "[Active workspace: ...] [User is ...]" line(s) optimize() adds.
+
+    Checks that judge the operator's request (is it broad? an explicit command? a question?) must not see this
+    prefix: it pushed every workspace request over a length threshold and broke every ^-anchored pattern.
+    """
+    return _ENRICHMENT_PREFIX.sub("", text or "", count=1)
+
+
 def optimize(
     user_message: str,
     *,

@@ -211,6 +211,68 @@ def run_gbnf_agent_decision(
         return None
 
 
+_grammar_refused: set[str] = set()
+
+
+def run_remote_gbnf_agent_decision(
+    cfg: dict,
+    prompt: str,
+    *,
+    max_tokens: int,
+    temperature: float,
+    valid_tools: frozenset[str],
+    force_tool: str | None = None,
+) -> dict | None:
+    """The same grammar-constrained decision as ``run_gbnf_agent_decision``, on a llama.cpp server.
+
+    Live (2026-12-10, Qwen4 on llama-server): with ``llama_server_url`` set, decisions ran unconstrained and the
+    forced write never fired, so "Create a file named w.txt ..." got "Want me to write it?" and no write. llama.cpp's
+    server takes the GBNF text in the request (``grammar``). Any other server, or any miss, returns ``None`` and the
+    caller falls through to its unconstrained chain, exactly as the local path does.
+    """
+    try:
+        from services.llm.inference_router import is_llama_cpp_server, run_completion_openai_compatible
+
+        if not is_llama_cpp_server(cfg):
+            return None
+        _url = (cfg.get("llama_server_url") or "").strip().rstrip("/")
+        if _url in _grammar_refused:
+            return None
+        if force_tool and force_tool in valid_tools:
+            grammar_text = build_forced_tool_grammar(force_tool)
+        else:
+            grammar_text = build_decision_grammar(valid_tools)
+        from services.llm.llm_gateway import llm_serialize_lock
+
+        out = run_completion_openai_compatible(
+            cfg, prompt, max_tokens, temperature,
+            float(cfg.get("top_p", 0.95)), float(cfg.get("repeat_penalty", 1.1)), max(1, int(cfg.get("top_k", 40))),
+            [], False, 120, llm_serialize_lock,
+            model_name=cfg.get("remote_model_name") or "layla",
+            extra_body={"grammar": grammar_text},
+        )
+        text = ((out or {}).get("choices") or [{}])[0].get("message", {}).get("content") or ""
+    except Exception as e:
+        logger.debug("gbnf remote: constrained completion failed: %s", e)
+        return None
+    # A llama.cpp-compatible server that refuses request grammars (Basalt without --gbnf-grammar on answers 400):
+    # stop sending them, once, and say how to turn them on, instead of a wasted request on every decision.
+    if text.startswith("Request failed:") and "400" in text:
+        _grammar_refused.add(_url)
+        logger.warning("model server %s refused a request grammar (HTTP 400): tool decisions run unconstrained. "
+                       "Basalt: start it with --gbnf-grammar on", _url)
+        return None
+    if not text.strip():
+        return None
+    try:
+        from decision_schema import parse_decision
+
+        return parse_decision(text, valid_tools)
+    except Exception as e:
+        logger.debug("gbnf remote: parse_decision failed: %s", e)
+        return None
+
+
 # ── operator-fact extraction grammar (BL-376) ───────────────────────────────
 _SUBJECTS = ("user", "world", "none")
 _MEM_TYPES = ("preference", "correction", "identity", "episodic")

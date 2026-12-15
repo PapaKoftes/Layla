@@ -352,6 +352,12 @@ def handle_reasoning_intent(
     # ------------------------------------------------------------------
     # Output polish
     # ------------------------------------------------------------------
+    try:
+        from services.agent.step_formatting import replace_tool_result_echo
+
+        text = replace_tool_result_echo(text, state.get("steps") or [])
+    except Exception as _echo_exc:
+        logger.debug("tool-result echo check skipped: %s", _echo_exc)
     text = _polish_output(text, cfg)
 
     # ------------------------------------------------------------------

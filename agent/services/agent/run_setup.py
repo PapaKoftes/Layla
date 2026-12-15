@@ -705,10 +705,23 @@ def _run_planning_block(
         _cs_f = float(_cs) if _cs is not None else 0.0
     except (TypeError, ValueError):
         _cs_f = 0.0
+    # complexity_score has a 0.6 FLOOR for anything the keyword router calls "coding", and reasoning_depth is
+    # "deep" for any coding keyword ("What is my favorite color code?", "Run the shell command: git --version").
+    # Both pick an execution mode; neither is evidence a request needs a multi-step plan. Forcing a plan needs a
+    # genuinely long request; explicit planning requests ("analyze/implement/research ...") still plan through
+    # should_plan. (Until the planner's JSON parsing was fixed every plan came back empty, so this path had never
+    # actually run; with real steps it turned one-line questions into slow nested multi-run plans.)
+    _len_score = min(1.0, (len(goal or "") + len(context or "")) / 1200.0)
     _force_plan = (
         _cs_f >= _thr
+        and _len_score >= _thr
         and not _is_lightweight_chat_turn(goal, reasoning_mode)
     )
+    # A plan STEP never plans again. Steps carry plan_depth >= 1; the force-plan path above ignored depth and
+    # should_plan allowed nesting to max_plan_depth, so a step re-planned itself into a plan of steps that
+    # re-planned again (live: /plans/{id}/execute ran three nested levels of plans and never finished).
+    if int(plan_depth or 0) >= 1:
+        return None
     _non_trivial = bool(should_plan(goal, cfg, plan_depth=plan_depth, state=state) or _force_plan)
     # A self-contained general question (how-to / explain / code-gen with no concrete file/repo)
     # is answered directly by the streamed reason path. Never route it into multi-step planning
@@ -835,6 +848,10 @@ def _run_planning_block(
             ux_state_queue=ux_state_queue,
             research_mode=research_mode,
             conversation_id=_run_cid,
+            # These steps run while THIS run holds the run slot and workspace lock (on this thread); taking
+            # them again from the step threads deadlocked the server on every planned turn (live: "Run the
+            # shell command: git --version" hung forever once the planner returned real steps).
+            nested_plan_step=True,
         )
         if _model_override:
             _exec_common["model_override"] = _model_override

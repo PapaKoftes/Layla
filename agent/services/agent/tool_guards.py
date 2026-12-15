@@ -119,7 +119,10 @@ def run_tool_guards(
                 _tdup = {
                     "ok": False,
                     "reason": "tool_loop_detected",
-                    "message": "Exact duplicate tool invocation blocked for this run.",
+                    # Say what to do instead: live (Qwen4), a bare "blocked" made the model re-issue the same read
+                    # six more times before acting on the content it already had.
+                    "message": (f"Exact duplicate: {intent} already ran with these args this run. Its result is "
+                                "above in Tool results; use it and take the next step instead of repeating the call."),
                 }
                 record_step(state, {"action": intent, "result": _tdup})
                 log_tool_outcome_fn(intent, _tdup)

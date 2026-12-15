@@ -869,7 +869,7 @@ def sentiment_timeline(texts: list, labels: list | None = None) -> dict:
 
 def plot_scatter(x: list, y: list, labels: list | None = None, title: str = "", xlabel: str = "", ylabel: str = "", show_regression: bool = True, output_path: str = "") -> dict:
     """
-    Scatter plot with optional linear regression line and RÂ² annotation.
+    Scatter plot with optional linear regression line and R² annotation.
     x, y: numeric lists. labels: optional point annotations. show_regression: draw best-fit line.
     """
     try:
@@ -888,7 +888,7 @@ def plot_scatter(x: list, y: list, labels: list | None = None, title: str = "", 
             xl = _np.linspace(xa.min(), xa.max(), 100)
             ax.plot(xl, m*xl+b, "r--", alpha=0.7, linewidth=1.5)
             corr = _np.corrcoef(xa, ya)[0, 1]
-            ax.annotate(f"RÂ²={corr**2:.4f}  y={m:.3f}x+{b:.3f}", xy=(0.05, 0.95), xycoords="axes fraction", fontsize=9, color="red")
+            ax.annotate(f"R²={corr**2:.4f}  y={m:.3f}x+{b:.3f}", xy=(0.05, 0.95), xycoords="axes fraction", fontsize=9, color="red")
         ax.set_title(title or "Scatter Plot", fontsize=13)
         ax.set_xlabel(xlabel or "x")
         ax.set_ylabel(ylabel or "y")
@@ -948,7 +948,7 @@ def tool_chain_plan(goal: str, context: str = "") -> dict:
     """
     Plan a multi-step tool execution sequence for a given goal using intent detection.
     Returns an ordered list of tools with purpose descriptions.
-    This is a heuristic planner â€” the LLM adapts and executes the plan.
+    This is a heuristic planner — the LLM adapts and executes the plan.
     """
     goal_lower = (goal + " " + context).lower()
     INTENT_PLANS = {
@@ -1009,5 +1009,5 @@ def tool_chain_plan(goal: str, context: str = "") -> dict:
     if not best_plan:
         best_plan = [{"step": 1, "tool": "tool_recommend", "purpose": "Find best tools"}, {"step": 2, "tool": "ddg_search", "purpose": "Gather information"}, {"step": 3, "tool": "save_note", "purpose": "Store findings"}]
     valid_plan = [s for s in best_plan if s["tool"] in TOOLS]
-    return {"ok": True, "goal": goal, "detected_intent": best_intent, "plan": valid_plan, "step_count": len(valid_plan), "note": "Heuristic plan â€” LLM will adapt based on results at each step"}
+    return {"ok": True, "goal": goal, "detected_intent": best_intent, "plan": valid_plan, "step_count": len(valid_plan), "note": "Heuristic plan — LLM will adapt based on results at each step"}
 

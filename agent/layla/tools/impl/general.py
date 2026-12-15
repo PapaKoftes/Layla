@@ -783,7 +783,7 @@ def tts_speak(text: str, voice: str = "af_heart", output_path: str = "") -> dict
 def crypto_prices(symbols: list | str, period: str = "1d") -> dict:
     """
     Real-time and historical crypto price data via yfinance.
-    symbols: 'BTC' or ['BTC','ETH','SOL'] â€” auto-appends -USD if missing.
+    symbols: 'BTC' or ['BTC','ETH','SOL'] — auto-appends -USD if missing.
     period: 1d | 5d | 1mo | 3mo | 1y | max.
     """
     try:

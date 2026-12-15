@@ -32,11 +32,23 @@ _FILENAME = re.compile(r"(?<![\w.])[\w\-]+(?:[/\\][\w\-]+)*\.[A-Za-z][A-Za-z0-9]
 
 
 def _wants_new_file(m: str) -> bool:
+    m = _operator_words(m)
     if _QUESTION.match(m) or (m.endswith("?") and not _POLITE_REQUEST.match(m)):
         return False
     if not _WRITE_VERBS.search(m) or _READ_FIRST.search(m):
         return False
     return len(set(_FILENAME.findall(_URL.sub(" ", m)))) == 1
+
+
+def _operator_words(m: str) -> str:
+    """Strip prompt_optimizer's "[Active workspace: ...]" line: ^-anchored checks never matched past it (live:
+    "Run the shell command: git --version" was never recognised, so the shell call was never forced)."""
+    try:
+        from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+        return strip_enrichment_prefix(m or "").strip()
+    except Exception:
+        return (m or "").strip()
 
 
 def _named_existing_file(m: str, workspace_root: str) -> str | None:
@@ -68,7 +80,32 @@ def _named_existing_file(m: str, workspace_root: str) -> str | None:
         return None
 
 
-def forced_first_tool(message: str, *, allow_write: bool, valid_tools, steps, workspace_root: str = "") -> str | None:
+# "Run the shell command: git --version", "execute `ls -la`". An explicit command to run, not "run the tests".
+_RUN_COMMAND = re.compile(
+    r"^\s*(?:please\s+)?(?:run|execute)\b(?=.*(?:`[^`]+`|\bcommand\b\s*:?\s*\S))", re.IGNORECASE | re.DOTALL,
+)
+
+
+_EDIT_VERBS = re.compile(
+    r"\b(change|edit|update|modify|replace|fix|set|rename|append|add|remove|delete|insert|correct)\b", re.IGNORECASE,
+)
+
+
+def wants_file_edit(m: str, workspace_root: str = "") -> bool:
+    """An instruction to change one named file that exists ("In cfg.txt change the color from blue to green")."""
+    w = _operator_words(m)
+    if not w or _QUESTION.match(w) or (w.endswith("?") and not _POLITE_REQUEST.match(w)):
+        return False
+    return bool(_EDIT_VERBS.search(w)) and _named_existing_file(w, workspace_root) is not None
+
+
+def wants_command_run(m: str) -> bool:
+    """An imperative to run one explicit shell command (backticked, or introduced by "command")."""
+    return bool(_RUN_COMMAND.match(_operator_words(m)))
+
+
+def forced_first_tool(message: str, *, allow_write: bool, valid_tools, steps, workspace_root: str = "",
+                      allow_run: bool = False) -> str | None:
     """``write_file`` for an explicit create-one-named-file request; ``read_file`` when the message names one
     file that EXISTS in the workspace (live: asked "What is the secret token in probe_token.txt?" the model
     listed the folder and invented the token — answering about a named file without reading it); else None."""
@@ -81,6 +118,10 @@ def forced_first_tool(message: str, *, allow_write: bool, valid_tools, steps, wo
     tools = valid_tools or ()
     if allow_write and "write_file" in tools and _wants_new_file(m):
         return "write_file"
+    # Live: "Run the shell command: git --version" with allow_run -> no tool ran and the reply INVENTED the
+    # output ("git version 2.42.0 (Apple Git-142)"). The command still goes through the approval gate.
+    if allow_run and "shell" in tools and wants_command_run(m):
+        return "shell"
     if "read_file" in tools and _named_existing_file(m, workspace_root):
         return "read_file"
     return None

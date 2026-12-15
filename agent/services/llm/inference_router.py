@@ -130,6 +130,76 @@ def _is_plaintext_nonlocal(url: str) -> bool:
 
 _tls_warned: set[str] = set()
 
+# llama.cpp's server takes llama.cpp-only request fields (a GBNF "grammar", per-request chat_template_kwargs);
+# a real OpenAI-style API rejects unknown fields, so they are sent only to a server that proved it is llama.cpp.
+_llama_cpp_server_cache: dict[str, bool] = {}
+_reasoning_warned: set[str] = set()
+# url -> most stop strings that server accepts. OpenAI's API and strict clones (Basalt) reject more than 4
+# with a 400; Layla's anti-echo list is ~27, so without this every answer to such a server came back empty.
+_stop_cap: dict[str, int] = {}
+
+
+def _stop_limit_from_400(err: Exception) -> int | None:
+    """If ``err`` is an HTTP 400 that rejects the stop list, return how many stops the server takes."""
+    import re
+    if not isinstance(err, urllib.error.HTTPError) or err.code != 400:
+        return None
+    try:
+        detail = err.read().decode("utf-8", "replace")
+    except Exception:
+        detail = ""
+    err.layla_detail = detail[:300]  # type: ignore[attr-defined]
+    if "stop" not in detail.lower():
+        return None
+    m = re.search(r"at most (\d+)", detail)
+    return max(1, int(m.group(1))) if m else 4
+
+# Shown when a thinking model spent its whole budget on hidden reasoning and returned no answer. Live (2026-12-10,
+# jinx-20b and Qwen4 on llama-server): every reply came back empty and the operator saw a canned "Ready. What
+# do you need?" instead of being told why.
+REASONING_ONLY_NOTE = (
+    "The model returned only hidden reasoning and no answer (it used its whole token budget thinking). "
+    "Start the model server with thinking off (llama-server: --reasoning off) or choose a non-thinking model."
+)
+
+
+def is_llama_cpp_server(cfg: dict, url: str | None = None) -> bool:
+    """True when ``url`` (default: llama_server_url) is a llama.cpp server: its GET /props answers with
+    llama.cpp's own keys. Cached per URL; any failure means False (never send it llama.cpp-only fields)."""
+    u = (url or cfg.get("llama_server_url") or "").strip().rstrip("/")
+    if not u:
+        return False
+    if u in _llama_cpp_server_cache:
+        return _llama_cpp_server_cache[u]
+    ok = False
+    try:
+        req = urllib.request.Request(u + "/props", headers=_auth_headers(cfg), method="GET")
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            props = _json.loads(resp.read().decode("utf-8") or "{}")
+        ok = isinstance(props, dict) and ("default_generation_settings" in props or "build_info" in props)
+    except Exception as e:
+        logger.debug("is_llama_cpp_server(%s): %s", u, e)
+    _llama_cpp_server_cache[u] = ok
+    return ok
+
+
+def _llama_cpp_fields(cfg: dict, url: str) -> dict:
+    """Per-request fields for a llama.cpp server: thinking off unless the operator turned it back on."""
+    if not is_llama_cpp_server(cfg, url) or not bool(cfg.get("remote_disable_thinking", True)):
+        return {}
+    return {"chat_template_kwargs": {"enable_thinking": False}}
+
+
+def _reasoning_only(message: dict) -> bool:
+    return not str(message.get("content") or "").strip() and bool(str(message.get("reasoning_content") or "").strip())
+
+
+def _warn_reasoning_only(url: str) -> None:
+    if url not in _reasoning_warned:
+        _reasoning_warned.add(url)
+        logger.warning("openai_compatible %s returned reasoning but no answer: the model is thinking through its "
+                       "whole budget (llama-server: start it with --reasoning off)", url)
+
 
 def run_completion_openai_compatible(
     cfg: dict,
@@ -144,13 +214,18 @@ def run_completion_openai_compatible(
     timeout: int,
     _llm_lock: threading.Lock,
     model_name: str | None = None,
+    extra_body: dict | None = None,
 ) -> dict | Generator[str, None, None]:
-    """Run completion via OpenAI-compatible HTTP API (vLLM, LiteLLM, etc.)."""
+    """Run completion via OpenAI-compatible HTTP API (vLLM, LiteLLM, etc.).
+
+    ``extra_body`` adds request fields (e.g. a llama.cpp ``grammar``); callers send llama.cpp-only fields only
+    after ``is_llama_cpp_server``. A reply that is reasoning with no answer becomes REASONING_ONLY_NOTE, never "".
+    """
     urls = _openai_compatible_base_urls(cfg)
     if not urls:
         return {"choices": [{"message": {"content": "No llama_server_url configured."}}]}
     model_name = model_name or cfg.get("remote_model_name") or "layla"
-    body = {
+    body: dict[str, Any] = {
         "model": model_name,
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": max_tokens,
@@ -161,8 +236,15 @@ def run_completion_openai_compatible(
         "repeat_penalty": repeat_penalty,
         "top_k": top_k,
     }
-    data = _json.dumps(body).encode("utf-8")
     primary_url = urls[0]
+    body.update(_llama_cpp_fields(cfg, primary_url))
+    if extra_body:
+        body.update(extra_body)
+
+    def _data(url: str) -> bytes:
+        cap = _stop_cap.get(url)
+        b = dict(body, stop=list(stop or [])[:cap]) if cap is not None else body
+        return _json.dumps(b).encode("utf-8")
 
     _headers = _auth_headers(cfg)
     _has_auth = "Authorization" in _headers
@@ -181,18 +263,32 @@ def run_completion_openai_compatible(
         headers = _headers if (_has_auth and _same_origin(url, primary_url)) else _plain_headers
         return urllib.request.Request(
             _openai_compatible_url(url) + "/v1/chat/completions",
-            data=data,
+            data=_data(url),
             method="POST",
             headers=headers,
         )
 
+    def _open(url: str):
+        """urlopen; a 400 rejecting the stop list is remembered per server and retried once with fewer stops."""
+        try:
+            return urllib.request.urlopen(_one_request(url), timeout=timeout)
+        except urllib.error.HTTPError as e:
+            cap = _stop_limit_from_400(e)
+            if cap is None or url in _stop_cap or len(stop or []) <= cap:
+                if getattr(e, "layla_detail", ""):
+                    logger.warning("model server %s rejected the request (HTTP %s): %s", url, e.code, e.layla_detail)
+                raise
+            _stop_cap[url] = cap
+            logger.warning("model server %s takes at most %d stop strings; sending the first %d of %d",
+                           url, cap, cap, len(stop or []))
+            return urllib.request.urlopen(_one_request(url), timeout=timeout)
+
     try:
         if stream:
-            req = _one_request(primary_url)
-
             def gen():
+                said = thought = False
                 try:
-                    with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    with _open(primary_url) as resp:
                         for line in resp:
                             line = line.decode("utf-8").strip()
                             if not line or not line.startswith("data: ") or line == "data: [DONE]":
@@ -201,10 +297,15 @@ def run_completion_openai_compatible(
                                 chunk = _json.loads(line[6:])
                                 delta = (chunk.get("choices") or [{}])[0].get("delta", {})
                                 text = delta.get("content") or ""
+                                thought = thought or bool(delta.get("reasoning_content"))
                                 if text:
+                                    said = True
                                     yield text
                             except Exception as e:
                                 logger.debug("stream chunk parse: %s", e)
+                    if thought and not said:
+                        _warn_reasoning_only(primary_url)
+                        yield REASONING_ONLY_NOTE
                 except Exception as e:
                     logger.exception("remote completion stream failed: %s", e)
                     yield ""
@@ -212,14 +313,21 @@ def run_completion_openai_compatible(
             return gen()
         last_exc: Exception | None = None
         for url in urls:
-            req = _one_request(url)
             try:
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                with _open(url) as resp:
                     raw = resp.read().decode("utf-8")
                 try:
-                    return _json.loads(raw)
+                    out = _json.loads(raw)
                 except _json.JSONDecodeError:
                     return {"choices": [{"message": {"content": "Remote server returned invalid JSON."}}]}
+                try:
+                    msg = (out.get("choices") or [{}])[0].get("message") or {}
+                    if _reasoning_only(msg):
+                        _warn_reasoning_only(url)
+                        msg["content"] = REASONING_ONLY_NOTE
+                except Exception as e:
+                    logger.debug("reasoning-only check: %s", e)
+                return out
             except urllib.error.HTTPError as e:
                 last_exc = e
                 if e.code >= 500 and url != urls[-1]:
@@ -306,6 +414,19 @@ def run_completion_ollama(
     except Exception as e:
         logger.exception("ollama completion failed: %s", e)
         return {"choices": [{"message": {"content": f"Ollama request failed: {e!s}. Is Ollama running?"}}]}
+
+
+def _is_kv_corruption(exc: BaseException) -> bool:
+    """True for llama-cpp's corrupted-KV-cache errors ("could not broadcast ... shape ..."), which a fresh
+    instance fixes. Never for running out of memory: numpy's "Unable to allocate 786. MiB for an array with
+    shape (1024, 201088)" also says "shape", and treating it as corruption (live 2026-12-15, jinx-20b) dropped
+    the working model and reloaded 12 GB into the same memory pressure - ~25 s with no model at all."""
+    if isinstance(exc, MemoryError):  # numpy's _ArrayMemoryError subclasses MemoryError
+        return False
+    msg = str(exc)
+    if "Unable to allocate" in msg:
+        return False
+    return "broadcast" in msg or "shape" in msg
 
 
 def run_completion_llama_cpp(
@@ -399,7 +520,7 @@ def run_completion_llama_cpp(
                     # emitted anything yet. Retrying AFTER partial output re-runs the whole
                     # completion and re-yields every token, concatenating a second (mangled)
                     # copy onto the consumer's buffer — the duplicated/mangled-reply bug.
-                    if ("broadcast" in _emsg or "shape" in _emsg) and _attempt == 0 and not yielded_any:
+                    if _is_kv_corruption(_se) and _attempt == 0 and not yielded_any:
                         try:
                             from services.llm.llm_gateway import invalidate_llm_cache
                             invalidate_llm_cache()
@@ -449,7 +570,7 @@ def run_completion_llama_cpp(
         except Exception as _fe:
             # The completion FAILED (worker finished), so it is safe to recover the KV cache here.
             ex.shutdown(wait=False, cancel_futures=True)
-            if "broadcast" in str(_fe) or "shape" in str(_fe):
+            if _is_kv_corruption(_fe):
                 try:
                     from services.llm.llm_gateway import invalidate_llm_cache
                     invalidate_llm_cache()

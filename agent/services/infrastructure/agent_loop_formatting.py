@@ -41,7 +41,11 @@ def format_tool_steps_for_prompt(steps: list, cfg: dict[str, Any] | None = None)
             if summary is None and result.get("entries"):
                 summary = str(result["entries"])[:300]
             if summary is None:
-                summary = "ok" if result.get("ok") else result.get("error", str(result)[:200])
+                # A failure shows its message too: live, "replace_in_file: tool_args_validation_failed" never told
+                # the model WHICH arg was missing ("missing required arg 'old_text'"), so it could not correct it.
+                _err, _msg = result.get("error"), result.get("message")
+                summary = "ok" if result.get("ok") else (
+                    f"{_err}: {_msg}" if _err and _msg else (_err or str(result)[:200]))
             if isinstance(summary, (list, dict)):
                 summary = str(summary)[:400]
             blob = str(summary)

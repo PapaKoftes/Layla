@@ -51,9 +51,10 @@ def _generate_approaches(goal: str) -> list[dict[str, Any]]:
         if isinstance(out, dict):
             text = ((out.get("choices") or [{}])[0].get("message") or {}).get("content", "") or ""
             if text:
-                m = re.search(r"\{[\s\S]*?\}", text)
-                if m:
-                    data = json.loads(m.group(0))
+                from services.llm.json_extract import first_json
+
+                data = first_json(text, "object")
+                if isinstance(data, dict):
                     approaches = data.get("approaches", [])
                     if len(approaches) >= 2:
                         return approaches[:3]
@@ -83,9 +84,10 @@ def _evaluate_approaches(goal: str, approaches: list[dict]) -> dict[str, Any]:
         if isinstance(out, dict):
             text = ((out.get("choices") or [{}])[0].get("message") or {}).get("content", "") or ""
             if text:
-                m = re.search(r"\{[\s\S]*?\}", text)
-                if m:
-                    data = json.loads(m.group(0))
+                from services.llm.json_extract import first_json
+
+                data = first_json(text, "object")
+                if isinstance(data, dict):
                     chosen = (data.get("chosen") or "B").strip().upper()
                     rationale = (data.get("rationale") or "")[:200]
                     # Map A/B/C to key

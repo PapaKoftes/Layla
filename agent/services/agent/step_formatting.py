@@ -14,7 +14,7 @@ from services.infrastructure.agent_loop_formatting import format_tool_steps_for_
 
 logger = logging.getLogger("layla")
 
-__all__ = ["VALID_TOOLS", "format_steps", "summarize_steps_deterministic"]
+__all__ = ["VALID_TOOLS", "format_steps", "replace_tool_result_echo", "summarize_steps_deterministic"]
 
 # Valid tool names for LLM decision (must match TOOLS registry)
 VALID_TOOLS: frozenset[str] = frozenset(TOOLS.keys())
@@ -80,10 +80,53 @@ def summarize_steps_deterministic(steps: list, *, keep_last: int = 5, max_lines:
         elif isinstance(r, str) and act == "reason":
             ok = True
         status = "ok" if ok else "fail" if ok is False else "?"
-        lines.append(f"- {act} ÃÃ¥Ã {status}{extra}")
+        lines.append(f"- {act} -> {status}{extra}")
         n += 1
         if n >= max_lines:
             break
     if not lines:
         return ""
     return "Steps completed so far (compressed):\n" + "\n".join(lines)
+
+
+def _readable_result(action: str, result: dict) -> str | None:
+    entries = result.get("entries")
+    if isinstance(entries, list) and entries:
+        rows = []
+        for e in entries[:60]:
+            if isinstance(e, dict) and e.get("name"):
+                rows.append(f"- {e['name']}" + ("/" if e.get("type") == "dir" else ""))
+        if rows:
+            more = f"\n...and {len(entries) - 60} more" if len(entries) > 60 else ""
+            return "Here's what's there:\n" + "\n".join(rows) + more
+    content = result.get("content")
+    if isinstance(content, str) and content.strip():
+        where = f" of {result['path']}" if isinstance(result.get("path"), str) and result.get("path") else ""
+        return f"Contents{where}:\n```\n{content[:4000]}\n```"
+    return None
+
+
+def replace_tool_result_echo(text: str, steps: list) -> str:
+    """A reply that is a verbatim copy of a "[Tool results]" line becomes a readable rendering of that result.
+
+    Live 2026-12-15 (jinx-20b): "List the files in the workspace..." was answered with the prompt's own data line,
+    "list_dir: [{'name': '.layla', 'type': 'dir'}, ..., 'type': 'fil" - a Python repr cut at the formatter's
+    300-character limit. That format is internal scaffolding, never an answer.
+    """
+    t = (text or "").strip()
+    if len(t) < 20 or not isinstance(steps, list):
+        return text
+    for s in reversed(steps):
+        if not isinstance(s, dict):
+            continue
+        act, res = str(s.get("action") or ""), s.get("result")
+        if not act or not isinstance(res, dict) or not t.startswith(f"{act}: "):
+            continue
+        line = _format_steps_impl([s])
+        n = min(len(line), len(t), 120)
+        if n >= 20 and line[:n] == t[:n]:
+            readable = _readable_result(act, res)
+            if readable:
+                logger.info("reply was a verbatim tool-result line (%s); rendered it readably", act)
+                return readable
+    return text

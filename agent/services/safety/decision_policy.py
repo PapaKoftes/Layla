@@ -216,16 +216,17 @@ def caps_from_reflection_state(state: dict) -> PolicyCaps:
 
 
 def operator_requested_write(state: dict) -> bool:
-    """This turn's operator message is an explicit "create file X" instruction and writes are allowed.
+    """This turn's operator message explicitly asks to create file X or change existing file X, and writes are allowed.
 
     The narrow forced-tool rule (services/agent/forced_tool.py) is the one owner of what counts.
     """
     if not (state.get("allow_write") or state.get("_allow_write")):
         return False
     try:
-        from services.agent.forced_tool import _wants_new_file
+        from services.agent.forced_tool import _wants_new_file, wants_file_edit
 
-        return _wants_new_file(str(state.get("original_goal") or "").strip())
+        g = str(state.get("original_goal") or "").strip()
+        return _wants_new_file(g) or wants_file_edit(g, str(state.get("workspace_root") or ""))
     except Exception:
         return False
 

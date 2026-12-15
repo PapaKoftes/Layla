@@ -67,6 +67,12 @@ def get_tools_for_goal(
             _orig = (state.get("original_goal") or "").strip()
             if _orig and (goal or "").startswith(_orig):
                 route_goal = _orig
+        # ...and never on the "[Active workspace: <path>]" line prompt_optimizer puts in front: live, a workspace
+        # under ".../data_x/sandbox" routed "Create a file named w.txt ..." to the data-analysis family (read_csv,
+        # sql_query) with no write_file, so the write was never offered. Paths are not the operator's words.
+        from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+        route_goal = strip_enrichment_prefix(route_goal) or route_goal
         rd = None
         if state is not None and isinstance(state, dict):
             existing = state.get("route_decision")
@@ -119,6 +125,18 @@ def get_tools_for_goal(
                 logger.debug("tool_recommend visibility cap failed: %s", e, exc_info=True)
                 top_n = max(1, cap - 5)
                 names = set(list(names)[:top_n]) | {"reason", "read_file", "list_dir", "search_memories", "save_note"}
+        # A plan step names its tools, and agent_safety denies every other one. Offer exactly those: live, step
+        # "Create plan_probe_X.txt ..." (tools ["write_file"]) was routed without write_file, the model chose
+        # read_file, the allowlist denied it, and the step failed. allow_write + the approval gate still apply.
+        _step_al = None
+        try:
+            from services.tools.tool_allowlist_context import get_plan_step_tool_allowlist
+
+            _step_al = get_plan_step_tool_allowlist()
+            if _step_al:
+                names = {t for t in _step_al if t in tools_registry} | {"reason"}
+        except Exception as e:
+            logger.debug("plan step allowlist offer failed: %s", e)
         # BL-205: drop tools whose gating `feature` is disabled, so the model never
         # sees (or wastes prompt tokens on, or picks) a tool that would only refuse at
         # call-time. Fail-open — any resolution error leaves the set untouched.
@@ -127,10 +145,54 @@ def get_tools_for_goal(
         # cannot work either, and offering it is worse than wasting tokens — it is what makes
         # her answer "yes, I can search the web" when every search backend is absent.
         names = _drop_missing_dependency_tools(names, tools_registry)
+        # An explicit "run this command" with running allowed must be able to run it. Live: "Run the shell
+        # command: git --version" routed to the git tool family only (no shell), so the forced shell call could
+        # not fire and the model used git_status instead. Policy caps + the approval gate still apply.
+        if isinstance(state, dict) and (state.get("_allow_run") or state.get("allow_run")) and "shell" in tools_registry and not _step_al:
+            from services.agent.forced_tool import wants_command_run
+
+            if wants_command_run(route_goal):
+                names.add("shell")
+        # Same for "change this file": live (Qwen4, 2026-12-12) "In cfg_X.txt change the color from blue to green"
+        # got the visibility cap's read-only picks (no write_file, no replace_in_file), so the model re-read the
+        # file 8 times until the loop guard fired, in every benchmark round. The approval gate still applies.
+        if isinstance(state, dict) and (state.get("_allow_write") or state.get("allow_write")) and not _step_al:
+            from services.agent.forced_tool import wants_file_edit
+
+            if wants_file_edit(route_goal, workspace_root or state.get("workspace_root") or ""):
+                names |= {t for t in ("replace_in_file", "write_file") if t in tools_registry}
         return frozenset(names)
     except Exception as e:
         logger.warning("_get_tools_for_goal failed, returning all tools: %s", e)
         return valid_tools_all
+
+
+def _forced_tool_for(state: dict, goal: str, valid_tools: frozenset) -> str | None:
+    """The one tool this turn's operator words require first (forced_tool.py), for the local and remote paths."""
+    _force = None
+    try:
+        from services.agent.forced_tool import forced_first_tool
+
+        _force = forced_first_tool(
+            (state.get("original_goal") or goal or ""),
+            allow_write=bool(state.get("_allow_write")),
+            allow_run=bool(state.get("_allow_run")),
+            valid_tools=valid_tools,
+            steps=state.get("steps"),
+            workspace_root=state.get("workspace_root") or "",
+        )
+    except Exception as _fexc:
+        logger.debug("forced_first_tool skipped: %s", _fexc)
+    if _force is None and "write_file" not in (valid_tools or ()):
+        try:
+            from services.safety.decision_policy import operator_requested_write
+
+            if operator_requested_write(state) and not (state.get("steps") or [])[1:]:
+                logger.info("explicit write request but write_file not offered: policy_caps=%s",
+                            state.get("policy_caps"))
+        except Exception:
+            pass
+    return _force
 
 
 def _drop_disabled_feature_tools(names: set, tools_registry: dict, cfg: dict) -> set:
@@ -580,28 +642,7 @@ def llm_decision(
                         ]
                         _gd = majority_decision([s for s in _samples if s is not None])
                     else:
-                        _force = None
-                        try:
-                            from services.agent.forced_tool import forced_first_tool
-
-                            _force = forced_first_tool(
-                                (state.get("original_goal") or goal or ""),
-                                allow_write=bool(state.get("_allow_write")),
-                                valid_tools=valid_tools,
-                                steps=state.get("steps"),
-                                workspace_root=state.get("workspace_root") or "",
-                            )
-                        except Exception as _fexc:
-                            logger.debug("forced_first_tool skipped: %s", _fexc)
-                        if _force is None and "write_file" not in (valid_tools or ()):
-                            try:
-                                from services.safety.decision_policy import operator_requested_write
-
-                                if operator_requested_write(state) and not (state.get("steps") or [])[1:]:
-                                    logger.info("explicit write request but write_file not offered: policy_caps=%s",
-                                                state.get("policy_caps"))
-                            except Exception:
-                                pass
+                        _force = _forced_tool_for(state, goal, valid_tools)
                         _gd = run_gbnf_agent_decision(
                             _llm_g, prompt,
                             # a forced write carries the file content in args: room for it
@@ -612,6 +653,22 @@ def llm_decision(
                         return _gd
             except Exception as _exc:
                 logger.debug("llm_decision: gbnf constrained decode skipped: %s", _exc, exc_info=False)
+        # The same constrained decision (and forced first tool) on a llama.cpp server. Live (2026-12-10): with
+        # llama_server_url set, decisions ran unconstrained and an explicit "Create a file ..." was never written.
+        if bool(cfg.get("gbnf_decoding_enabled", True)) and (cfg.get("llama_server_url") or "").strip():
+            try:
+                from services.llm.gbnf_grammar import run_remote_gbnf_agent_decision
+
+                _force = _forced_tool_for(state, goal, valid_tools)
+                _gd = run_remote_gbnf_agent_decision(
+                    cfg, prompt,
+                    max_tokens=max(max_tok, 768) if _force == "write_file" else max_tok,
+                    temperature=0.1, valid_tools=valid_tools, force_tool=_force,
+                )
+                if _gd is not None:
+                    return _gd
+            except Exception as _exc:
+                logger.debug("llm_decision: remote gbnf constrained decode skipped: %s", _exc, exc_info=False)
         # Optional outlines + llama-cpp (wheels on 3.11—3.12); no-op if package missing
         if structured_on and not (cfg.get("llama_server_url") or "").strip():
             try:
@@ -646,12 +703,17 @@ def llm_decision(
                                 create=llm.create_chat_completion_openai_v1,
                                 mode=instructor.Mode.JSON_SCHEMA,
                             )
-                            decision_obj = create(
-                                messages=[{"role": "user", "content": prompt}],
-                                max_tokens=max_tok,
-                                temperature=0.1,
-                                response_model=AgentDecision,
-                            )
+                            # the shared instance: hold THE generation lock like every other caller (live
+                            # 2026-12-15 this call ran unlocked beside a background generation on jinx-20b)
+                            from services.llm.llm_gateway import inference_lock
+
+                            with inference_lock(cfg):
+                                decision_obj = create(
+                                    messages=[{"role": "user", "content": prompt}],
+                                    max_tokens=max_tok,
+                                    temperature=0.1,
+                                    response_model=AgentDecision,
+                                )
                             d = decision_obj.model_dump()
                             action = (d.get("action") or "reason").lower()
                             if action not in ("tool", "reason", "think"):

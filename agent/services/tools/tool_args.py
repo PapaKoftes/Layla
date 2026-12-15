@@ -11,9 +11,13 @@ from typing import Any
 # Every tool marked "dangerous: True" in domain manifests MUST have an entry here.
 TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     # ── shell / system ───────────────────────────────────────────────────
+    # The shell handler (tool_dispatch._handle_shell) takes argv as a list or a command string, or
+    # "command"/"cmd". Live, the forced shell call was rejected here for a shape the handler accepts,
+    # so "Run the shell command: git --version" never reached the approval gate.
     "shell": {
-        "required": ["argv"],
-        "types": {"argv": list, "cwd": str},
+        "required": [],
+        "any_of": ["argv", "command", "cmd"],
+        "types": {"argv": (list, str), "command": str, "cmd": str, "cwd": str},
     },
     "shell_session_start": {
         "required": [],
@@ -243,7 +247,7 @@ def validate_tool_args(tool_name: str, args: dict[str, Any] | None) -> dict[str,
             return {
                 "ok": False,
                 "error": "tool_args_validation_failed",
-                "message": f"{tool_name}: missing required arg '{key}'",
+                "message": f"{tool_name}: missing required arg '{key}' (needs {', '.join(req)})",
             }
         if isinstance(val, str) and not val.strip():
             return {
@@ -264,6 +268,23 @@ def validate_tool_args(tool_name: str, args: dict[str, Any] | None) -> dict[str,
                     "error": "tool_args_validation_failed",
                     "message": f"{tool_name}: argv must be a list of strings",
                 }
+    any_of = schema.get("any_of") or []
+    if any_of:
+        present = [k for k in any_of if args.get(k) not in (None, "", [])
+                   and not (isinstance(args.get(k), str) and not args[k].strip())]
+        if not present:
+            return {
+                "ok": False,
+                "error": "tool_args_validation_failed",
+                "message": f"{tool_name}: needs one of {', '.join(repr(k) for k in any_of)}",
+            }
+        argv = args.get("argv")
+        if isinstance(argv, list) and not all(isinstance(x, str) for x in argv):
+            return {
+                "ok": False,
+                "error": "tool_args_validation_failed",
+                "message": f"{tool_name}: argv must be a list of strings",
+            }
     types_map = schema.get("types") or {}
     for key, expected in types_map.items():
         if key not in args:

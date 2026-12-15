@@ -237,6 +237,7 @@ def run_decision_loop(
         # -- LLM decision call (skipped on the fast path above) --
         _t0 = time.perf_counter()
         state["_allow_write"] = bool(allow_write)  # read by llm_decision's forced-first-tool check
+        state["_allow_run"] = bool(allow_run)
         decision = None if _force_reason_now else _al._llm_decision(
             goal_for_decision, state, context, active_aspect, show_thinking, conversation_history or []
         )
@@ -294,12 +295,20 @@ def run_decision_loop(
                 # spin cap ended it as tool_limit, a failure status that also restricts the next turn.
                 decision = {**decision, "action": "reason"}
 
-            if decision.get("action") == "reason" or state["objective_complete"]:
+            # objective_complete on a TOOL decision means "this call finishes the task", not "skip it". Live
+            # (2026-12-12, Qwen4 on llama-server): the forced write came back {"tool":"write_file", ...,
+            # "objective_complete":true}, was routed to reason, and the reply said nothing was written.
+            if decision.get("action") == "reason" or (state["objective_complete"] and decision.get("action") != "tool"):
                 intent = "reason"
             elif decision.get("action") == "none":
                 intent = "none"
             elif decision.get("action") == "tool" and decision.get("tool") and decision["tool"] in _VALID_TOOLS:
                 intent = decision["tool"]
+                # One owner for relative paths: join them to the request workspace before batching, guards,
+                # approval preview and dispatch all look at them (see services/tools/path_anchor.py).
+                from services.tools.path_anchor import anchor_relative_paths
+
+                decision = anchor_relative_paths(decision, workspace) or decision
             elif decision.get("action") == "tool":
                 try:
                     chosen = str(decision.get("tool") or "").strip()

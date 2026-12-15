@@ -268,6 +268,26 @@ Each `background_job_worker.py` process reads the same `runtime_config.json` and
 
 **Policy:** `background_subprocess_local_gguf_policy` — `warn` (log), `reject` (refuse enqueue), or `allow` (silent). Use `reject` if you require HTTP inference only.
 
+### Running a model llama-cpp-python cannot load (llama-server, Basalt)
+
+Newer architectures (e.g. Qwen4 `qwen4exp`) need a newer engine than the bundled llama-cpp-python. Run the
+model in a separate server and set `llama_server_url` (plus `remote_model_name` when the server routes by
+model alias). Layla detects a llama.cpp-style server via `GET /props` and then sends the same safeguards the
+in-process path uses: a GBNF grammar for every tool decision (`gbnf_decoding_enabled`) and
+`chat_template_kwargs.enable_thinking=false` (`remote_disable_thinking`) so a thinking model does not spend its
+budget on hidden reasoning. A server that is not llama.cpp-like never receives these fields.
+
+- **llama.cpp `llama-server`** (b13132+ for Qwen4): start it with `--reasoning off`.
+- **Basalt** (Blackwell / sm_120 GPUs; MIT; official Qwen4 NVFP4 pack): needs the CUDA 13 runtime DLLs
+  (`cudart64_13.dll`, `cublas64_13.dll`, `cublasLt64_13.dll`) on `PATH` and a v2 config whose `server`
+  block sets `"gbnf-grammar": "on"` (off by default: grammar requests are then answered 400, and Layla stops
+  sending them after the first refusal, logging how to enable them). Set `"reasoning-effort": "none"` on the
+  model entry. Basalt accepts at most 4 stop strings; Layla detects that from the 400 and trims.
+
+Measured in Layla's harness on an RTX 5060 Ti 16 GB (2026-12-15, Qwen4-35B-A3B, 3 interleaved rounds):
+Basalt NVFP4 10/10 real-tool tasks every round, ~1.0 s median turn, ~210 tok/s generation; llama-server
+Q4_K_M 10/10, ~4.8 s median turn, ~55 tok/s. Same answer quality and grounding on both.
+
 ### External CPU and memory limits (hard containment)
 
 In-app limits are **best-effort** (see below). For **hard** caps, wrap the server or the worker with OS or container limits:

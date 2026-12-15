@@ -1071,7 +1071,7 @@ def yaml_read(path: str) -> dict:
             m = _re.match(r'^(\w[\w\-\.]*)\s*:\s*(.+)$', line.strip())
             if m:
                 data[m.group(1)] = m.group(2).strip()
-        return {"ok": True, "path": str(target), "data": data, "note": "Basic parse â€” install pyyaml: pip install pyyaml"}
+        return {"ok": True, "path": str(target), "data": data, "note": "Basic parse — install pyyaml: pip install pyyaml"}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 

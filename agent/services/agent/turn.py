@@ -71,6 +71,7 @@ def tool_result_fallback(steps: list | None) -> str:
     return ""
 
 
+UNRUN_NOTE = "Note: no command was run in this turn, so any command output shown above was not produced by running it."
 UNWRITTEN_NOTE ="Note: no file was written in this turn — nothing was created or changed on disk."
 
 
@@ -84,9 +85,17 @@ def with_write_honesty(text: str, operator_message: str, steps: list | None) -> 
     if not (text or "").strip():
         return text
     try:
-        from services.agent.forced_tool import _wants_new_file
+        from services.agent.forced_tool import _wants_new_file, wants_command_run
 
-        if not _wants_new_file((operator_message or "").strip()):
+        msg = (operator_message or "").strip()
+        if wants_command_run(msg) and not _wants_new_file(msg):
+            for s in steps or []:
+                if isinstance(s, dict) and s.get("action") in ("shell", "run_python", "shell_session_start"):
+                    r = s.get("result") if isinstance(s.get("result"), dict) else {}
+                    if r.get("ok") or r.get("reason") == "approval_required" or "returncode" in r:
+                        return text
+            return text.rstrip() + "\n\n" + UNRUN_NOTE
+        if not _wants_new_file(msg):
             return text
     except Exception:
         return text

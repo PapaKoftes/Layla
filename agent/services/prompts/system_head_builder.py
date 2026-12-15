@@ -336,7 +336,9 @@ def decompose_goal(goal: str) -> list:
     included — longer than 80 chars, i.e. "broad": an extra ~4 s model call per turn whose sub-objectives
     were then injected as the turn's TASK.
     """
-    goal = re.sub(r"^(?:\s*\[[^\]\n]*\]\s*\n)+", "", goal or "")
+    from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+    goal = strip_enrichment_prefix(goal or "")
     if not goal or len(goal.strip()) < 20:
         return []
     g = goal.lower().strip()

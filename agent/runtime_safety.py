@@ -960,6 +960,8 @@ def load_config() -> dict:
             "completion_max_tokens": 256,
             "remote_model_name": "llama3.1",
             "llama_server_url": None,
+            # llama.cpp server only: ask the chat template to skip thinking, so short decision budgets get an answer.
+            "remote_disable_thinking": True,
             # Outbound Bearer token for an authenticated OpenAI-compatible inference endpoint
             # (OpenRouter / OpenAI / together.ai / a secured vLLM). Empty = no auth header (local servers).
             # Name contains 'api_key' so it is auto-routed to the OS keyring + redacted in GET /settings.
