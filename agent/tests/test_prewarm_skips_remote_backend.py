@@ -12,17 +12,22 @@ if str(AGENT_DIR) not in sys.path:
 
 
 def _run(monkeypatch, cfg):
+    import threading
+
     import runtime_safety
     import services.llm.llm_gateway as g
 
+    # Count only loads from the thread THIS call starts: a prewarm thread left over from an earlier test (one
+    # that started the app) can wake while _get_llm is patched and be counted too (CI 2026-12-15: [1, 1]).
+    before = {t.ident for t in threading.enumerate()}
     loads = []
     monkeypatch.setattr(runtime_safety, "load_config", lambda: cfg)
-    monkeypatch.setattr(g, "_get_llm", lambda *a, **k: loads.append(1))
+    monkeypatch.setattr(g, "_get_llm", lambda *a, **k: loads.append(threading.get_ident()))
     g.prewarm_llm()
-    for t in __import__("threading").enumerate():
-        if t.name == "llm-prewarm":
+    for t in threading.enumerate():
+        if t.name == "llm-prewarm" and t.ident not in before:
             t.join(timeout=10)
-    return loads
+    return [1 for i in loads if i not in before]
 
 
 def test_remote_backend_does_not_load_the_model_in_process(monkeypatch):
