@@ -154,6 +154,39 @@ def _stop_limit_from_400(err: Exception) -> int | None:
     m = re.search(r"at most (\d+)", detail)
     return max(1, int(m.group(1))) if m else 4
 
+def _http_error_detail(err: Exception) -> str:
+    """The server's own reason for an HTTP error (its JSON error.message, else the body), read once."""
+    if not isinstance(err, urllib.error.HTTPError):
+        return ""
+    detail = getattr(err, "layla_detail", None)
+    if detail is None:
+        try:
+            detail = err.read().decode("utf-8", "replace")[:300]
+        except Exception:
+            detail = ""
+        err.layla_detail = detail  # type: ignore[attr-defined]
+    try:
+        j = _json.loads(detail)
+        e = j.get("error") if isinstance(j, dict) else None
+        msg = (e.get("message") if isinstance(e, dict) else e) or (j.get("message") if isinstance(j, dict) else "")
+        if msg:
+            return str(msg)[:300]
+    except Exception:
+        pass
+    return detail.strip()[:300]
+
+
+def _request_failed_message(err: Exception) -> str:
+    """What the operator sees when the model server fails. Live: Basalt refused every request with "RAM low ...
+    request stopped" and Layla showed only "HTTP Error 500 ... Is the model server running?" - the reason that says
+    what to do was dropped. A failed stream used to show nothing at all."""
+    detail = _http_error_detail(err)
+    if isinstance(err, urllib.error.HTTPError):
+        return (f"The model server refused the request (HTTP {err.code})"
+                + (f": {detail}" if detail else "."))
+    return f"Could not reach the model server ({err!s}). Is it running?"
+
+
 # Shown when a thinking model spent its whole budget on hidden reasoning and returned no answer. Live (2026-12-10,
 # jinx-20b and Qwen4 on llama-server): every reply came back empty and the operator saw a canned "Ready. What
 # do you need?" instead of being told why.
@@ -171,14 +204,20 @@ def is_llama_cpp_server(cfg: dict, url: str | None = None) -> bool:
         return False
     if u in _llama_cpp_server_cache:
         return _llama_cpp_server_cache[u]
-    ok = False
+    if cfg.get("model_server_enabled"):
+        from services.llm import model_server as _ms
+
+        _ms.wait_until_ready(cfg, timeout=float(cfg.get("model_server_start_timeout_seconds") or 600))
     try:
         req = urllib.request.Request(u + "/props", headers=_auth_headers(cfg), method="GET")
         with urllib.request.urlopen(req, timeout=5) as resp:
             props = _json.loads(resp.read().decode("utf-8") or "{}")
-        ok = isinstance(props, dict) and ("default_generation_settings" in props or "build_info" in props)
     except Exception as e:
+        # NOT cached: a server still loading (connection refused / 503) would otherwise be marked "not llama.cpp"
+        # for the whole session, silently turning off grammar-constrained decisions.
         logger.debug("is_llama_cpp_server(%s): %s", u, e)
+        return False
+    ok = isinstance(props, dict) and ("default_generation_settings" in props or "build_info" in props)
     _llama_cpp_server_cache[u] = ok
     return ok
 
@@ -224,6 +263,16 @@ def run_completion_openai_compatible(
     urls = _openai_compatible_base_urls(cfg)
     if not urls:
         return {"choices": [{"message": {"content": "No llama_server_url configured."}}]}
+    if cfg.get("model_server_enabled"):
+        from services.llm import model_server as _ms
+
+        if not _ms.wait_until_ready(cfg, timeout=float(cfg.get("model_server_start_timeout_seconds") or 600)):
+            _st = _ms.status(cfg)
+            msg = (f"The model server is not running ({_st.get('status')}: {_st.get('error') or 'no detail'}). "
+                   "Check Status in the side panel or the model server log.")
+            if stream:
+                return iter([msg])
+            return {"choices": [{"message": {"content": msg}}]}
     model_name = model_name or cfg.get("remote_model_name") or "layla"
     body: dict[str, Any] = {
         "model": model_name,
@@ -275,8 +324,9 @@ def run_completion_openai_compatible(
         except urllib.error.HTTPError as e:
             cap = _stop_limit_from_400(e)
             if cap is None or url in _stop_cap or len(stop or []) <= cap:
-                if getattr(e, "layla_detail", ""):
-                    logger.warning("model server %s rejected the request (HTTP %s): %s", url, e.code, e.layla_detail)
+                _det = _http_error_detail(e)
+                if _det:
+                    logger.warning("model server %s rejected the request (HTTP %s): %s", url, e.code, _det)
                 raise
             _stop_cap[url] = cap
             logger.warning("model server %s takes at most %d stop strings; sending the first %d of %d",
@@ -308,7 +358,8 @@ def run_completion_openai_compatible(
                         yield REASONING_ONLY_NOTE
                 except Exception as e:
                     logger.exception("remote completion stream failed: %s", e)
-                    yield ""
+                    if not said:
+                        yield _request_failed_message(e)
 
             return gen()
         last_exc: Exception | None = None
@@ -341,10 +392,10 @@ def run_completion_openai_compatible(
                     continue
                 break
         err = last_exc or RuntimeError("unknown")
-        return {"choices": [{"message": {"content": f"Request failed: {err!s}. Is the model server running?"}}]}
+        return {"choices": [{"message": {"content": _request_failed_message(err)}}]}
     except Exception as e:
         logger.exception("remote completion failed: %s", e)
-        return {"choices": [{"message": {"content": f"Request failed: {e!s}. Is the model server running?"}}]}
+        return {"choices": [{"message": {"content": _request_failed_message(e)}}]}
 
 
 def run_completion_ollama(
@@ -725,7 +776,9 @@ def run_completion(
 
     # Resolve model override for remote backends (local llama_cpp uses single model)
     effective_model = None
-    if backend != "llama_cpp" and cfg.get("model_override_enabled", True):
+    # A managed engine serves exactly one model under one alias: a task route (e.g. models.code = "magicoder")
+    # would name a model it does not have.
+    if backend != "llama_cpp" and cfg.get("model_override_enabled", True) and not cfg.get("model_server_enabled"):
         effective_model = _resolve_model_override(model_override, cfg)
     if effective_model is None:
         effective_model = cfg.get("remote_model_name") or ("llama3.1" if backend == "ollama" else "layla")

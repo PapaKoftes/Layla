@@ -331,7 +331,8 @@ def count_learnings() -> int:
 # self_improvement's own SQL mining, but it is NOT a memory about the operator. Recalled into prompts it
 # poisoned answers live: a reply was literally "list_dir succeeded; Task completed | Failed: None | …", and a
 # file question was answered with a token lifted from unrelated stored text. Excluded from recall reads.
-INTERNAL_LEARNING_SOURCES = ("reflection_engine",)
+from layla.memory.internal_rows import INTERNAL_LEARNING_SOURCES  # noqa: E402 - one owner: internal_rows.py
+
 _NOT_INTERNAL_SQL = "COALESCE({p}source,'') NOT IN (" + ",".join(f"'{s}'" for s in INTERNAL_LEARNING_SOURCES) + ")"
 
 

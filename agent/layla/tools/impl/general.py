@@ -73,7 +73,7 @@ def get_user_identity_tool() -> dict:
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
-def update_user_identity_tool(key: str, snapshot: str) -> dict:
+def update_user_identity_tool(key: str, snapshot: str = "", value: str = "") -> dict:
     """Save a durable fact about the user (injected verbatim into every prompt, never ranked).
 
     Style keys: verbosity | humor_tolerance | formality | response_length | life_narrative_summary.
@@ -81,6 +81,9 @@ def update_user_identity_tool(key: str, snapshot: str) -> dict:
     Use this the moment the user states a stable fact about themselves (their name, timezone,
     that they prefer spaces over tabs, their project directories, etc.). snapshot: the value.
     """
+    snapshot = snapshot or value  # models call it "value" (the docstring does too)
+    if not str(snapshot or "").strip():
+        return {"ok": False, "error": "update_user_identity needs the value to store (snapshot)"}
     try:
         from layla.memory.db import USER_IDENTITY_KEYS, set_user_identity
         if key not in USER_IDENTITY_KEYS:
@@ -127,7 +130,13 @@ def structured_llm_task(
 
     from services.llm.llm_gateway import run_completion
 
-    sh = (schema_hint or "").strip()
+    # Models pass the shape as a JSON object as often as a string (live, Qwen4: "'dict' object has no attribute
+    # 'strip'"); both describe the same thing.
+    if isinstance(schema_hint, (dict, list)):
+        schema_hint = _json.dumps(schema_hint)
+    if isinstance(instruction, (dict, list)):
+        instruction = _json.dumps(instruction)
+    sh = str(schema_hint or "").strip()
     prompt = (
         "You are a precise JSON generator. Output ONLY one JSON object, no markdown fences.\n"
         f"Task: {instruction}\n"
@@ -518,6 +527,63 @@ def list_tools(filter_by: str = "", include_dangerous: bool = True) -> dict:
         "tools": sorted(results, key=lambda x: x["name"]),
     }
 
+# Everyday words for what a tool's name calls something else.
+_RECOMMEND_SYNONYMS = {
+    "zip": "archive", "tar": "archive", "unzip": "extract", "sha256": "hash", "sha1": "hash", "md5": "hash",
+    "checksum": "hash", "size": "info", "modified": "info", "mtime": "info", "metadata": "info",
+    "summary": "summarize", "explain": "understand", "transcribe": "stt", "transcription": "stt",
+    "audio": "stt", "speech": "stt", "nc": "gcode", "ngc": "gcode", "tap": "gcode", "cnc": "gcode",
+    "repo": "git", "repository": "git", "changed": "status", "uncommitted": "status", "staged": "status", "summarise": "summarize", "links": "links", "hyperlinks": "links", "xlsx": "excel", "spreadsheet": "excel", "bitcoin": "crypto", "ethereum": "crypto",
+    "btc": "crypto", "coordinates": "geo", "latitude": "geo", "longitude": "geo", "geocode": "geo",
+    "functions": "symbols", "classes": "symbols", "ipynb": "notebook", "atom": "rss", "feed": "rss",
+    "yml": "yaml", "calculate": "math", "compute": "math", "sqrt": "math", "wikipedia": "wiki",
+    "lint": "lint", "linter": "lint", "branches": "branch", "remember": "memory", "recall": "memory",
+    "goals": "goal", "env": "env", "environment": "env", "ocr": "ocr", "screenshot": "screenshot",
+    "weather": "weather", "jwt": "jwt", "uuid": "uuid", "regex": "regex", "cron": "cron",
+}
+_RECOMMEND_STOP = frozenset(
+    "the and this that what with from into about your have does please tell show give make them then than "
+    "there their these those when where which while would could should file files using use".split()
+)
+
+
+def _stem(w: str) -> str:
+    for suf in ("ing", "es", "ed", "s"):
+        if len(w) > len(suf) + 3 and w.endswith(suf):
+            w = w[: -len(suf)]
+            break
+    # silent e: rename/renaming, replace/replacing, analyze/analyzing share one root
+    return w[:-1] if len(w) > 4 and w.endswith("e") else w
+
+
+def _recommend_words(task_lower: str) -> set:
+    """The words that say what to DO. Live sweep (Qwen4): the material a request carries outvoted its verb -
+    "sha256 of data.csv" ranked the CSV tools first, a Wikipedia URL ranked wiki_search over extract_links,
+    'Shape' ... (dry run) ranked the run_* tools, and the text after "Summarize in 2 sentences:" (memory,
+    SQLite...) buried summarize_text. URLs, quoted strings, file names and a long payload after a colon are not
+    instructions: they leave only a hint (url/web, the file's extension, "codefile")."""
+    t = task_lower.replace("g-code", "gcode").replace("g code", "gcode").replace("dry run", "preview")
+    t = re.sub(r"\bhow long (?:will|does|would) (?:it|this|that|the [a-z]+|[\w-]+\.[a-z0-9]{1,5}) (?:take|run)\b",
+               " runtime estimate ", t)
+    t = re.sub(r"\bwhich tools?\b|\btool (?:should|would|could) i use\b", " recommend tool ", t)
+    m = re.search(r"(?<!https)(?<!http)(?<!\b[a-z]):\s", t)  # not "https://", not a drive "c:\\"
+    if m and len(t[m.end():].strip()) >= 60:
+        t = t[: m.start()]
+    words: set = set()
+    if re.search(r"https?://", t):
+        words |= {"url", "web"}
+        t = re.sub(r"https?://\S+", " ", t)
+    t = re.sub(r"'[^'\n]{1,60}'|\"[^\"\n]{1,60}\"", " ", t)
+    for m in re.finditer(r"\b[\w-]+(?:[./\\][\w-]+)*\.([a-z0-9]{1,5})\b", t):
+        words.add(m.group(1))
+        if m.group(1) in ("py", "js", "ts", "go", "rs", "java", "c", "cpp"):
+            words.add("codefile")  # a hint for the code categories only, not a "code" in the request itself
+    t = re.sub(r"\b[\w-]+(?:[./\\][\w-]+)*\.[a-z0-9]{1,5}\b", " ", t)
+    words |= set(re.findall(r"[a-z0-9]+", t))
+    words |= {_RECOMMEND_SYNONYMS[w] for w in list(words) if w in _RECOMMEND_SYNONYMS}
+    return words
+
+
 def tool_recommend(task: str) -> dict:
     """
     Given a task description, recommend the most relevant tools to use.
@@ -533,7 +599,7 @@ def tool_recommend(task: str) -> dict:
         "notebook ipynb jupyter": ["read_notebook"],
         "excel spreadsheet": ["read_excel", "read_csv"],
         "csv data table": ["read_csv", "read_excel", "sql_query"],
-        "code python test pytest": ["python_ast", "grep_code", "run_python", "run_tests", "security_scan", "code_lint"],
+        "code codefile python test pytest": ["python_ast", "grep_code", "run_python", "run_tests", "security_scan", "code_lint"],
         "code search": ["search_codebase", "grep_code", "glob_files", "python_ast"],
         "git commit diff push pull": ["git_status", "git_diff", "git_log", "git_add", "git_commit", "git_push", "git_pull", "git_stash", "git_revert", "git_clone"],
         "web search": ["ddg_search", "browser_search", "fetch_article", "wiki_search"],
@@ -551,7 +617,7 @@ def tool_recommend(task: str) -> dict:
         "stock finance crypto": ["stock_data"],
         "nlp entities keywords": ["nlp_analyze"],
         "compress token context": ["context_compress", "count_tokens"],
-        "translate sql query": ["generate_sql", "sql_query", "schema_introspect"],
+        "sql query": ["generate_sql", "sql_query", "schema_introspect"],
         "workspace project": ["workspace_map", "project_discovery", "get_project_context"],
         "gcode dxf stl fabrication cad geometry": [
             "parse_gcode",
@@ -586,21 +652,36 @@ def tool_recommend(task: str) -> dict:
         "calendar ics event": ["calendar_read", "calendar_add_event"],
         "database backup": ["db_backup", "sql_query", "schema_introspect"],
         "svg draw diagram": ["create_svg", "create_mermaid", "write_file"],
+        "tool tools": ["list_tools", "tool_recommend"],
+        "links hyperlinks": ["extract_links"],
+        "explain understand": ["understand_file", "python_ast", "code_symbols"],
+        "runtime estimate cycle": ["gcode_analyze", "cam_estimate_time"],
+        "defined definition declared": ["search_codebase", "code_definition", "code_symbols"],
+        "summarize": ["summarize_text"],
     }
+    # Whole words only. Substring matching made "ci" hit "specific"/"decide" and "file" hit every docstring, so
+    # check_ci / github_issues topped unrelated requests and "Lint calc.py" never reached code_lint. Live sweep
+    # (2026-12-15): this ranking decides which tools the model is OFFERED (services/agent/llm_decision.py).
+    words = _recommend_words(task_lower)
     scores: dict = {}
     for category, tools in CATEGORY_KEYWORDS.items():
-        for keyword in category.split():
-            if keyword in task_lower:
-                for tool in tools:
-                    scores[tool] = scores.get(tool, 0) + 1
-
-    # Also match tool names/descriptions directly
+        if any(k in words for k in category.split()):
+            for tool in tools:
+                scores[tool] = scores.get(tool, 0) + 2
     for name, meta in TOOLS.items():
+        parts = [p for p in name.lower().split("_") if len(p) >= 3]
+        named = 0
+        for w in words:
+            if len(w) < 3:
+                continue
+            if any(w == p or _stem(w) == _stem(p) or (len(p) >= 4 and w.startswith(p)) for p in parts):
+                named += 1
         fn = meta.get("fn")
-        doc = (fn.__doc__ or "").lower() if fn else ""
-        for word in task_lower.split():
-            if len(word) > 3 and (word in name.lower() or word in doc):
-                scores[name] = scores.get(name, 0) + 1
+        doc = " ".join(((fn.__doc__ or "").strip().split("\n")[0] if fn else "", str(meta.get("description") or ""))).lower()
+        doc_words = {_stem(x) for x in re.findall(r"[a-z0-9]+", doc)}
+        described = sum(1 for w in words if len(w) > 3 and w not in _RECOMMEND_STOP and _stem(w) in doc_words)
+        if named or described:
+            scores[name] = scores.get(name, 0) + 3 * named + described
 
     ranked = sorted(scores.items(), key=lambda x: -x[1])[:10]
     recommendations = []
@@ -817,6 +898,14 @@ def economic_indicators(series: str = "SP500", start_year: int = 2000) -> dict:
     Fetch macroeconomic data. Common series: GDP, UNRATE, CPIAUCSL, FEDFUNDS, SP500, T10Y2Y, DEXUSEU.
     Uses pandas-datareader FRED if installed; falls back to yfinance proxies.
     """
+    if isinstance(series, (list, tuple)):  # live, Qwen4: ["SP500"] -> "'list' object has no attribute 'upper'"
+        if len(series) != 1:
+            return {"ok": False, "error": "one series per call: call economic_indicators once for each"}
+        series = str(series[0])
+    series = str(series or "SP500").strip()
+    # "S&P 500", "sp 500", "S&P500" -> SP500 (live, Qwen4: "Series 'S&P 500' needs pandas-datareader")
+    if re.sub(r"[\s&]", "", series).upper() == "SP500":
+        series = "SP500"
     try:
         import datetime as _dt
 
@@ -1034,6 +1123,12 @@ def extract_frames(path: str, fps: float = 1.0, max_frames: int = 30, output_dir
         return {"ok": True, "path": str(target), "fps": fps, "duration_sec": round(duration, 2), "resolution": f"{vi.get('width',0)}x{vi.get('height',0)}", "frames_extracted": len(frames), "output_dir": str(out_dir), "frame_paths": [str(f) for f in frames]}
     except ImportError:
         pass
+    import shutil as _sh
+
+    if not _sh.which("ffmpeg"):
+        # No ffmpeg on PATH (the default on Windows). OpenCV ships with every install (easyocr needs it), so read the
+        # frames with it instead of failing: live sweep, extract_frames returned "ffmpeg not found" on a fresh setup.
+        return _extract_frames_cv2(target, fps, max_frames, out_dir)
     try:
         subprocess.run(["ffmpeg", "-i", str(target), "-vf", f"fps={fps}", "-frames:v", str(max_frames), out_pattern, "-y"], capture_output=True, timeout=120, text=True, encoding="utf-8", errors="replace")
         frames = sorted(out_dir.glob("frame_*.png"))
@@ -1044,6 +1139,38 @@ def extract_frames(path: str, fps: float = 1.0, max_frames: int = 30, output_dir
         return {"ok": False, "error": "ffmpeg not found. Install: https://ffmpeg.org/download.html and pip install ffmpeg-python"}
     except Exception as e:
         return {"ok": False, "error": str(e)}
+
+def _extract_frames_cv2(target: Path, fps: float, max_frames: int, out_dir: Path) -> dict:
+    try:
+        import cv2
+    except ImportError:
+        return {"ok": False, "error": "ffmpeg not found and OpenCV is not installed. Install ffmpeg: https://ffmpeg.org/download.html"}
+    cap = cv2.VideoCapture(str(target))
+    if not cap.isOpened():
+        return {"ok": False, "error": "Could not open the video (unsupported format without ffmpeg)."}
+    try:
+        src_fps = float(cap.get(cv2.CAP_PROP_FPS) or 0) or 25.0
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+        step = max(1, round(src_fps / max(float(fps or 1.0), 1e-6)))
+        frames, i = [], 0
+        while len(frames) < max(1, int(max_frames)):
+            ok, img = cap.read()
+            if not ok:
+                break
+            if i % step == 0:
+                p = out_dir / f"frame_{len(frames) + 1:04d}.png"
+                cv2.imwrite(str(p), img)
+                frames.append(str(p))
+            i += 1
+    finally:
+        cap.release()
+    if not frames:
+        return {"ok": False, "error": "No frames could be read from the video."}
+    return {"ok": True, "path": str(target), "fps": fps, "duration_sec": round(total / src_fps, 2) if total else None,
+            "resolution": f"{w}x{h}", "frames_extracted": len(frames), "output_dir": str(out_dir),
+            "frame_paths": frames, "backend": "opencv"}
+
 
 def detect_scenes(path: str, threshold: float = 27.0) -> dict:
     """

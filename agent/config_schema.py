@@ -385,6 +385,15 @@ EDITABLE_SCHEMA: list[dict[str, Any]] = [
         "hint": "When remote_enabled, max requests per minute per non-localhost IP (0 = unlimited).",
     },
     {"key": "llama_server_url", "type": "string", "category": "remote", "hint": "External llama.cpp / OpenAI-compatible server URL (vLLM, LiteLLM, OpenRouter, etc.). Overrides local model."},
+    {"key": "model_server_enabled", "type": "boolean", "category": "remote", "default": False, "hint": "Layla starts and stops the model engine below (Basalt or llama-server) itself and sends inference to it. Use for models llama-cpp-python cannot load (Qwen4). The server URL, model name and context are then derived from these settings."},
+    {"key": "model_server_engine", "type": "string", "category": "remote", "default": "basalt", "hint": "basalt or llama_server."},
+    {"key": "model_server_dir", "type": "string", "category": "remote", "default": "", "hint": "Basalt's unpacked release folder (contains bin/basalt.exe), or the folder with llama-server."},
+    {"key": "model_server_model", "type": "string", "category": "remote", "default": "", "hint": "The model file: a .basalt pack for Basalt, a .gguf for llama-server."},
+    {"key": "model_server_port", "type": "number", "category": "remote", "default": 8090, "min": 1024, "max": 65535, "hint": "Local port the engine listens on (127.0.0.1 only)."},
+    {"key": "model_server_context", "type": "number", "category": "remote", "default": 8192, "min": 2048, "max": 1048576, "hint": "Context window the engine is started with; Layla budgets prompts to it."},
+    {"key": "model_server_alias", "type": "string", "category": "remote", "default": "layla", "hint": "Model name the engine serves under."},
+    {"key": "model_server_ram_reserve_mib", "type": "number", "category": "remote", "default": 2048, "min": 0, "max": 65536, "hint": "Basalt only: below this much free RAM (MiB) the engine refuses requests."},
+    {"key": "model_server_ram_budget_gib", "type": "number", "category": "remote", "default": 4, "min": 0, "max": 512, "hint": "Basalt only: GiB of model experts kept in RAM; the rest are read from the SSD. Leaves room for Layla's other models and your apps. 0 = Basalt decides (it then fills RAM down to the guard)."},
     {"key": "inference_api_key", "type": "string", "category": "remote", "hint": "Bearer token for an authenticated OpenAI-compatible inference endpoint (OpenRouter/OpenAI/together/secured vLLM). Empty = no auth (local servers). Stored in the OS keyring; redacted in the UI."},
     # ── Admin mode (trusted operator) ──
     {
@@ -610,6 +619,7 @@ _LABEL_OVERRIDES: dict[str, str] = {
     "remote_api_key": "Remote API key",
     "remote_cors_origins": "Allowed browser origins (CORS)",
     "llama_server_url": "External llama.cpp server URL",
+    "model_server_enabled": "Start the model engine with Layla",
     "models_max_keep": "GGUF models to keep",
     "semantic_k": "Memories retrieved per query",
     "learnings_n": "Recent learnings injected",

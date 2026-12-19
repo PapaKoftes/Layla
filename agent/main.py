@@ -287,6 +287,16 @@ async def lifespan(app: FastAPI):
     except Exception:
         pass
 
+    # ── Subsystem: managed model server (Basalt / llama-server) ──────────────
+    # Started before anything asks the model; loads in the background (progress in /health).
+    if cfg.get("model_server_enabled"):
+        try:
+            from services.llm import model_server as _model_server
+
+            _model_server.start(cfg)
+        except Exception as e:
+            logger.error("model server start failed: %s", e)
+
     # ── Subsystem: LLM pre-warm ───────────────────────────────────────────────
     if cfg.get("llm_prewarm_enabled", True):
         try:
@@ -615,6 +625,12 @@ async def lifespan(app: FastAPI):
     # Shutdown
     # P1-6: signal background threads to stop and join them
     _shutdown_event.set()
+    try:
+        from services.llm import model_server as _model_server_stop
+
+        _model_server_stop.stop()  # only an engine Layla started; an adopted one keeps running
+    except Exception as _mss_err:
+        logger.debug("model server stop failed: %s", _mss_err)
 
     # ── Clean Discord bot shutdown ────────────────────────────────────────────
     # The bot runs in its own event loop on a dedicated thread.  We schedule

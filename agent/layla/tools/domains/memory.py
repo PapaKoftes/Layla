@@ -52,6 +52,7 @@ TOOLS = {
         "dangerous": False, "require_approval": False, "risk_level": "low", "concurrency_safe": True,
         "category": "memory",
         "description": "Full-text search across memories using Elasticsearch-style query syntax.",
+        "requires_config": "elasticsearch_enabled",
     },
     "ingest_chat_export_to_knowledge": {
         "dangerous": True, "require_approval": True, "risk_level": "medium",

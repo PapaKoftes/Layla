@@ -272,6 +272,12 @@ def _structural_rewrite(text: str, intent: str) -> str | None:
     subject = _extract_subject(text, intent)
     # Use remaining text as "details" after removing subject
     details = text.strip()
+    if "{details}" not in template:
+        # A template with no slot for the whole message must not drop it. "research" and "code_explain" kept only
+        # the first 8 words: live (Qwen4) "Summarize in 2 sentences: Layla runs locally. She uses a local model.
+        # ..." reached the model as "Research Summarize in 2 sentences: Layla runs locally. She and answer
+        # directly", and the reply was about running.
+        subject = details
 
     try:
         return template.format(subject=subject, details=details)

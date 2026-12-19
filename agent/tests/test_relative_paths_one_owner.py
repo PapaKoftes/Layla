@@ -52,7 +52,20 @@ def test_relative_args_are_joined_to_the_workspace(sandbox):
     assert anchor_relative_paths({"tool": "read_file", "args": {"path": absolute}}, str(ws))["args"]["path"] == absolute
     g = anchor_relative_paths({"tool": "git_add", "args": {"path": "a.py", "repo": "."}}, str(ws))
     assert g["args"] == {"path": "a.py", "repo": str(ws.resolve())}
-    assert anchor_relative_paths({"tool": "read_file", "args": {"path": "n.md"}}, str(root))["args"]["path"] == "n.md"
+    # workspace == sandbox is anchored too (2026-12-15): tools that take Path(path) as given looked in Layla's folder
+    assert anchor_relative_paths({"tool": "read_file", "args": {"path": "n.md"}}, str(root))["args"]["path"] == str(
+        (root / "n.md").resolve())
+    other = anchor_relative_paths({"tool": "detect_scenes", "args": {"path": "clip.avi"}}, str(root))
+    assert other["args"]["path"] == str((root / "clip.avi").resolve())
+    pd = anchor_relative_paths({"tool": "project_discovery", "args": {"workspace_root": "proj"}}, str(ws))
+    assert pd["args"]["workspace_root"] == str((ws / "proj").resolve())
+    arc = anchor_relative_paths({"tool": "create_archive", "args": {"paths": ["a.md", "b.md"], "output": "o.zip"}}, str(ws))
+    assert arc["args"] == {"paths": [str((ws / "a.md").resolve()), str((ws / "b.md").resolve())],
+                           "output": str((ws / "o.zip").resolve())}
+    slug = anchor_relative_paths({"tool": "check_ci", "args": {"repo": "PapaKoftes/Layla"}}, str(ws))
+    assert slug["args"]["repo"] == "PapaKoftes/Layla", "a GitHub slug was turned into a path"
+    blame = anchor_relative_paths({"tool": "git_blame", "args": {"file_path": "a.py", "repo": "."}}, str(ws))
+    assert blame["args"]["file_path"] == "a.py", "git paths are relative to the repo, not the workspace"
     outside = root.parent / f"{root.name}_outside"
     outside.mkdir(exist_ok=True)
     assert anchor_relative_paths({"tool": "read_file", "args": {"path": "n.md"}}, str(outside))["args"]["path"] == "n.md"
@@ -117,3 +130,21 @@ def test_the_decision_loop_anchors_before_dispatch():
     calls = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call)
              and getattr(n.func, "id", None) == "anchor_relative_paths"]
     assert calls, "decision_loop no longer anchors relative paths"
+
+
+def test_a_left_out_project_argument_is_the_workspace(sandbox):
+    """Live: update_project_memory without workspace_root wrote the SANDBOX root's project memory."""
+    from services.tools.path_anchor import anchor_relative_paths
+
+    root, ws = sandbox
+    pm = anchor_relative_paths({"tool": "update_project_memory", "args": {"patch": {"note": "x"}}}, str(ws))
+    assert pm["args"]["workspace_root"] == str(ws.resolve())
+    g = anchor_relative_paths({"tool": "git_status", "args": {}}, str(ws))
+    assert g["args"]["repo"] == str(ws.resolve())
+    keep = anchor_relative_paths({"tool": "git_status", "args": {"repo": "sub"}}, str(ws))
+    assert keep["args"]["repo"] == str((ws / "sub").resolve()), "a named repo is kept (anchored), not replaced"
+    none = anchor_relative_paths({"tool": "read_file", "args": {"path": "n.md"}}, str(ws))
+    assert "workspace_root" not in none["args"] and "repo" not in none["args"]
+    # Live: run_python without cwd was refused ("missing required arg 'cwd'") and the model invented the output.
+    rp = anchor_relative_paths({"tool": "run_python", "args": {"code": "print(1)"}}, str(ws))
+    assert rp["args"]["cwd"] == str(ws.resolve())

@@ -67,14 +67,16 @@ class TestAHallucinatedArgumentDoesNotKillTheRun:
 
 class TestMissingRequiredArgsTeachRatherThanCrash:
     def test_a_missing_required_arg_returns_a_usable_error(self):
-        out = invoke_tool("read_file", _reader, {"filename": "README.md"})
+        # "pattern" is not a file alias, so nothing can repair it (a file alias like "filename" is mapped: see
+        # test_tool_args_reach_every_dispatch_path.py).
+        out = invoke_tool("read_file", _reader, {"pattern": "README.md"})
         assert out["ok"] is False
         assert "path" in out["error"], "the error must name the argument that was missing"
         assert out["accepted_args"] == ["path"], (
             "the model needs the ACCEPTED parameter names to retry correctly — an error that only "
             "says 'failed' produces another wrong guess"
         )
-        assert out["ignored_args"] == ["filename"]
+        assert out["ignored_args"] == ["pattern"]
 
     def test_it_does_not_raise(self):
         """The whole point: dispatch must survive any argument the model invents."""

@@ -962,6 +962,20 @@ def load_config() -> dict:
             "llama_server_url": None,
             # llama.cpp server only: ask the chat template to skip thinking, so short decision budgets get an answer.
             "remote_disable_thinking": True,
+            # Managed model server (services/llm/model_server.py): Layla starts Basalt / llama-server itself and
+            # points inference at it. When enabled, load_config derives llama_server_url, remote_model_name and
+            # n_ctx from these keys (one owner), so they never disagree with the engine actually running.
+            "model_server_enabled": False,
+            "model_server_engine": "basalt",
+            "model_server_dir": "",
+            "model_server_model": "",
+            "model_server_port": 8090,
+            "model_server_context": 8192,
+            "model_server_alias": "layla",
+            "model_server_kv": "int8",
+            "model_server_ram_reserve_mib": 2048,
+            "model_server_ram_budget_gib": 4,
+            "model_server_start_timeout_seconds": 600,
             # Outbound Bearer token for an authenticated OpenAI-compatible inference endpoint
             # (OpenRouter / OpenAI / together.ai / a secured vLLM). Empty = no auth header (local servers).
             # Name contains 'api_key' so it is auto-routed to the OS keyring + redacted in GET /settings.
@@ -1256,6 +1270,19 @@ def load_config() -> dict:
             logger.debug("auto-tune overlay skipped: %s", _at_err)
         finally:
             _applying_auto_tune = False
+        # Managed model server: inference goes where the engine Layla starts actually listens, and prompt
+        # budgets use the context it was started with. Applied AFTER auto-tune, which sizes n_ctx for the
+        # in-process model and would otherwise budget prompts for a window the engine does not have.
+        if defaults.get("model_server_enabled"):
+            try:
+                _ms_port = int(defaults.get("model_server_port") or 8090)
+                defaults["llama_server_url"] = f"http://127.0.0.1:{_ms_port}"
+                defaults["remote_model_name"] = str(defaults.get("model_server_alias") or "layla")
+                defaults["n_ctx"] = int(defaults.get("model_server_context") or 8192)
+                if str(defaults.get("inference_backend") or "auto").strip().lower() in ("", "auto", "llama_cpp"):
+                    defaults["inference_backend"] = "openai_compatible"
+            except (TypeError, ValueError) as _ms_err:
+                logger.warning("model_server settings invalid, ignoring: %s", _ms_err)
         _config_cache = defaults
         _config_mtime = current_mtime
         return _config_cache

@@ -37,15 +37,44 @@ def format_tool_steps_for_prompt(steps: list, cfg: dict[str, Any] | None = None)
         action = s.get("action", "")
         result = s.get("result", {})
         if isinstance(result, dict):
-            summary = result.get("content") or result.get("output") or result.get("matches")
+            # "or" chain, not .get(): an empty "" / [] counts as missing. Live (Qwen4), a failed git_log returned
+            # {"ok": false, "output": "", "error": ..., "hint": "...repositories inside it: repo"}; the "" won and
+            # the model saw "git_log: " with no error and no hint, so it gave up with "let me check repo/".
+            summary = result.get("content") or result.get("output") or result.get("matches") or None
+            if result.get("ok") is False:
+                summary = None
             if summary is None and result.get("entries"):
-                summary = str(result["entries"])[:300]
+                # Names (folders end in "/"), within the normal token budget. It was str(entries)[:300] - about six
+                # entries - so in a real folder the model never saw most of it (live: it missed repo/.git and said
+                # the repository was not one).
+                _ents = result["entries"]
+                if isinstance(_ents, list):
+                    summary = ", ".join(
+                        (str(e.get("name")) + ("/" if e.get("type") == "dir" else "")) if isinstance(e, dict) else str(e)
+                        for e in _ents)
+                else:
+                    summary = str(_ents)
+            if summary is None and result.get("ok"):
+                # Any other successful result shows its data. Before, everything without content/output/matches/
+                # entries became the word "ok": live (Qwen4), read_docx's text, read_excel's rows, hash_file's hash
+                # never reached the model, which said "I don't see its content", retried into the loop guard, or
+                # wrote a fake tool call in its reply.
+                import json as _json
+
+                _data = {k: v for k, v in result.items() if k != "ok" and not str(k).startswith("_")}
+                summary = _json.dumps(_data, ensure_ascii=False, default=str) if _data else "ok"
             if summary is None:
                 # A failure shows its message too: live, "replace_in_file: tool_args_validation_failed" never told
                 # the model WHICH arg was missing ("missing required arg 'old_text'"), so it could not correct it.
                 _err, _msg = result.get("error"), result.get("message")
-                summary = "ok" if result.get("ok") else (
-                    f"{_err}: {_msg}" if _err and _msg else (_err or str(result)[:200]))
+                summary = (f"{_err}: {_msg}" if _err and _msg else (_err or _msg or str(result)[:200]))
+                if result.get("hint"):
+                    # Hint FIRST: an error can be long (git diff outside a repository prints its whole usage text),
+                    # and the token budget below cut a trailing hint off - live, the model never saw it.
+                    summary = f"hint: {result['hint']} | {summary}"
+                _partial = result.get("content") or result.get("output")
+                if _partial:
+                    summary = f"{summary} | output: {_partial}"
             if isinstance(summary, (list, dict)):
                 summary = str(summary)[:400]
             blob = str(summary)

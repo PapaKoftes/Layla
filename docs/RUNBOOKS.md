@@ -288,6 +288,46 @@ Measured in Layla's harness on an RTX 5060 Ti 16 GB (2026-12-15, Qwen4-35B-A3B, 
 Basalt NVFP4 10/10 real-tool tasks every round, ~1.0 s median turn, ~210 tok/s generation; llama-server
 Q4_K_M 10/10, ~4.8 s median turn, ~55 tok/s. Same answer quality and grounding on both.
 
+#### Let Layla start the engine (recommended)
+
+Instead of starting the server by hand, set in `runtime_config.json`:
+
+```json
+"model_server_enabled": true,
+"model_server_engine": "basalt",
+"model_server_dir": "C:/Users/you/.layla/basalt/app/basalt-v0.7.3-windows-x64",
+"model_server_model": "C:/Users/you/.layla/models/basalt/Qwen4-35B-A3B-NVFP4.basalt",
+"model_server_context": 32768,
+"model_server_alias": "qwen4"
+```
+
+Layla then writes the Basalt config itself (grammar on, `health-loading` 503, reasoning off, int8 KV), puts
+`cuda/` on the engine's `PATH`, starts it at startup and loads it in the background (~15 s for Qwen4 on a
+16 GB card; `/health` shows `model_server.status` = `starting` → `ready`, and requests sent meanwhile wait
+instead of failing). `llama_server_url`, `remote_model_name` and `n_ctx` are derived from these keys - one
+owner, so they cannot disagree with the running engine. A model route such as `models.code` is ignored while
+the managed engine serves its single model.
+
+- An engine already answering on the port is **reused**, not duplicated, and is left running on shutdown.
+- An engine Layla started is stopped on shutdown, and on Windows also when the Layla window is closed (it runs
+  in a kill-on-close Job Object), so it never keeps holding VRAM.
+- If it fails to start or later crashes, `/health` shows `exited` with the exit code and the last log lines;
+  the full log is `<LAYLA_DATA_DIR or ~/.layla>/model_server/server.log`.
+- `model_server_engine: "llama_server"` does the same for llama.cpp's `llama-server` (`model_server_dir` = the
+  folder with `llama-server.exe`, `model_server_model` = the `.gguf`).
+
+On a 16 GB card, 32k context costs Basalt almost nothing over 8k (15.3 vs 15.2 GB, same speed): the KV pool
+is elastic and experts that do not fit stay in RAM.
+
+**RAM:** Basalt keeps the experts that don't fit in VRAM in system RAM, and its RAM guard refuses requests
+when free RAM falls below `model_server_ram_reserve_mib` (2048). Left to itself, Basalt fills RAM until exactly
+that much is free, so anything that grows later (Layla loading Whisper, the embedder or a vision model; a
+browser) makes every request fail with "RAM low … request stopped" (Layla shows the engine's reason). A larger
+reserve only moves the line: live, a 6 GB reserve failed the same way. Layla therefore caps the expert RAM with
+`model_server_ram_budget_gib` (default 4; lowered automatically when the machine has less RAM available at
+start; 0 = Basalt decides). The experts beyond it are read from the SSD. Measured with Qwen4 on 31 GB RAM: the
+same generation speed (120–150 tok/s), with about 6.4 GB free, i.e. ~4 GB of headroom above the guard.
+
 ### External CPU and memory limits (hard containment)
 
 In-app limits are **best-effort** (see below). For **hard** caps, wrap the server or the worker with OS or container limits:

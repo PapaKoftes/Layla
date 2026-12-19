@@ -52,7 +52,8 @@ def test_an_echoed_list_dir_line_becomes_a_readable_listing(monkeypatch, tmp_pat
                                        workspace_root=str(tmp_path), allow_write=False, allow_run=False,
                                        conversation_history=[], aspect_id="", show_thinking=False)
     assert echoed, "PROBE BROKEN: the model was never shown a list_dir result line to echo"
-    assert "{'name'" in echoed[0], f"PROBE BROKEN: the prompt line is not the raw repr: {echoed[0][:120]}"
+    # the prompt now carries the listing as names ("alpha.txt, sub/, ..."), so an echo of it is readable too
+    assert "alpha.txt" in echoed[0] and "{'name'" not in echoed[0], f"the model was shown a raw repr: {echoed[0][:120]}"
     reasons = [st for st in result.get("steps") or [] if st.get("action") == "reason"]
     assert reasons, f"PROBE BROKEN: no reply step: {[st.get('action') for st in result.get('steps') or []]}"
     reply = str(reasons[-1].get("result") or "")

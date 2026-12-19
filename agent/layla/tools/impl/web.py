@@ -214,10 +214,18 @@ def wiki_search(query: str, sentences: int = 8, lang: str = "en") -> dict:
     """
     try:
         import wikipedia
+        # Wikimedia refuses the library's own User-Agent (HTTP 429) and Python's default (403), which the
+        # library then reports as a JSON parse error. A descriptive agent string is what their policy asks for.
+        wikipedia.set_user_agent("Layla/1.0 (self-hosted assistant; https://github.com/PapaKoftes/Layla)")
         wikipedia.set_lang(lang)
         try:
-            summary = wikipedia.summary(query, sentences=sentences, auto_suggest=True)
-            page = wikipedia.page(query, auto_suggest=True)
+            # Exact title first: the library's auto-suggest rewrites good titles ("Lathe" -> "Late") and
+            # returns the wrong article. Suggest only when there is no page by that name.
+            try:
+                page = wikipedia.page(query, auto_suggest=False)
+            except wikipedia.PageError:
+                page = wikipedia.page(query, auto_suggest=True)
+            summary = wikipedia.summary(page.title, sentences=sentences, auto_suggest=False)
             return _guard_web_result({
                 "ok": True,
                 "query": query,

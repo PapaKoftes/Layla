@@ -15,6 +15,15 @@ from services.agent.turn import record_step
 logger = logging.getLogger(__name__)
 
 
+# The reply is the end of the turn - streamed or not, no tool runs after it. Live (Qwen4), after a failed or partial
+# step the reply announced the next action ("Let me target it directly.", "Validation passed. Executing now.") and
+# the run ended there, so the operator was told something would happen that never did.
+_REPLY_ENDS_TURN = (
+    "\n\n[This reply ends the turn: no more tools run after it. Report what the results above show. If something"
+    " is still undone, say what and why; do not say you are about to do it.]"
+)
+
+
 def handle_reasoning_intent(
     state: dict,
     run_params: dict,
@@ -62,7 +71,7 @@ def handle_reasoning_intent(
         _steps = state.get("steps") or []
         if any(isinstance(s, dict) and s.get("action") not in (None, "", "reason", "think", "none", "pre_read_probe")
                for s in _steps):
-            goal = _operator + "\n\n[Tool results so far]:\n" + _al._format_steps(_steps)
+            goal = _operator + "\n\n[Tool results so far]:\n" + _al._format_steps(_steps) + _REPLY_ENDS_TURN
 
     active_aspect = run_params["active_aspect"]
     cfg = run_params["cfg"]

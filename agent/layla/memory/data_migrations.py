@@ -533,7 +533,7 @@ def _migrate_evolution_layer() -> None:
 # source, memory distillation merged reflections into ordinary rows (source '', type 'fact'), and those
 # kept leaking into prompts as if they were facts about the operator (live: "Personal context: Learning:
 # Reflection ([Active workspace: ...]" in the system head).
-_LEGACY_INTERNAL_PREFIXES = ("Reflection (",)
+from layla.memory.internal_rows import INTERNAL_CONTENT_PREFIXES as _LEGACY_INTERNAL_PREFIXES  # noqa: E402
 
 
 def _retag_legacy_internal_learnings() -> int:

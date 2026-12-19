@@ -540,10 +540,33 @@ def _decision_tool_gloss(name: str) -> str:
         desc = (TOOLS.get(name, {}).get("description") or "").strip()
     except Exception:
         desc = ""
-    if not desc:
+    first = desc.split(".")[0].replace(",", "").replace("(", "").replace(")", "").strip() if desc else ""
+    gloss = " ".join(first.split()[:6])
+    # The argument NAMES. Without them the model guesses: live on Qwen4, detect_objects got "image_path", then
+    # "image", then the turn gave up. Optional ones carry "?". No commas (the list is comma-joined).
+    args = _decision_tool_args(name)
+    if args:
+        gloss = f"{gloss}; args: {args}" if gloss else f"args: {args}"
+    return gloss
+
+
+def _decision_tool_args(name: str, cap: int = 5) -> str:
+    try:
+        import inspect
+
+        from layla.tools.registry import TOOLS
+
+        fn = (TOOLS.get(name) or {}).get("fn")
+        if fn is None:
+            return ""
+        out = []
+        for pname, prm in inspect.signature(fn).parameters.items():
+            if prm.kind not in (prm.POSITIONAL_OR_KEYWORD, prm.KEYWORD_ONLY) or pname.startswith("_"):
+                continue
+            out.append(pname if prm.default is prm.empty else f"{pname}?")
+        return " ".join(out[:cap])
+    except (TypeError, ValueError, ImportError):
         return ""
-    first = desc.split(".")[0].replace(",", "").strip()
-    return " ".join(first.split()[:6])
 
 
 def tool_names_for_decision(valid_tools: set[str], goal: str) -> str:

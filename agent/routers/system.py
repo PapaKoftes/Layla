@@ -268,6 +268,21 @@ def health(request: Request):
         }
     except Exception:
         pass
+    if cfg.get("model_server_enabled"):
+        # The managed engine IS the model: "loaded" means it answers, and a crash or bad path is shown, not
+        # hidden behind a generic "model not loaded".
+        try:
+            from services.llm import model_server as _ms
+
+            _mss = _ms.status(cfg)
+            payload["model_server"] = _mss
+            payload["model_loaded"] = model_loaded = _mss.get("status") == "ready"
+            payload.setdefault("backends", {})["model_server"] = {"status": _mss.get("status"),
+                                                                   "url": _mss.get("url")}
+            if _mss.get("status") not in ("ready", "starting"):
+                model_status = {"error": f"Model server {_mss.get('status')}: {_mss.get('error') or ''}".strip()}
+        except Exception as _mse:
+            logger.debug("model_server health skipped: %s", _mse)
     _kie = getattr(request.app.state, "knowledge_index_error", None)
     if _kie:
         payload["knowledge_index_error"] = _kie

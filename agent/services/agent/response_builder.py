@@ -880,6 +880,22 @@ def _strip_leading_decision_echo(t: str) -> str:
     return out
 
 
+# A tool call written INTO the reply. The reply is plain text and runs nothing, so the operator saw
+# "```tool\nread_file: proj/calc.py\n```" or "<tool_use>{...}</tool_use>" as if it were an action (live, Qwen4).
+_FAKE_TOOL_CALL_RE = re.compile(
+    r"```[ \t]*(?:tool|tool_code|tool_call|tool_use)[ \t]*\n.*?```[ \t]*\n?"
+    r"|<(tool_use|tool_call|function_call)\b[^>]*>.*?</\1\s*>[ \t]*\n?",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _strip_fake_tool_calls(t: str) -> str:
+    if not t or ("```" not in t and "<" not in t):
+        return t
+    out = _FAKE_TOOL_CALL_RE.sub("", t)
+    return re.sub(r"\n{3,}", "\n\n", out).strip() if out != t else t
+
+
 def _strip_reasoning_traces(t: str) -> str:
     """Remove reasoning/CoT-model thinking wrappers (Qwen-QwQ, DeepSeek-R1, gpt-oss-harmony) — the
     model's PRIVATE chain-of-thought, never meant for the user. Handles paired
@@ -887,6 +903,7 @@ def _strip_reasoning_traces(t: str) -> str:
     <|channel|>analysis…<|end|> segment + leftover control tokens, and a DANGLING unclosed leading
     <think>… (stream cut at max_tokens before the close tag). Also drops an echoed decision line."""
     t = _strip_leading_decision_echo(t)
+    t = _strip_fake_tool_calls(t)
     if not t or "<" not in t:
         return t
     t = _REASONING_BLOCK_RE.sub("", t)

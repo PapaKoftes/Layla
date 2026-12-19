@@ -73,6 +73,12 @@ def test_translate_text_reports_service_errors_instead_of_raising(monkeypatch):
             raise RuntimeError("Too many requests")
 
     monkeypatch.setattr(dt, "GoogleTranslator", _Boom)
+    import urllib.request
+
+    def _offline(*_a, **_k):  # the next service is down too: the tool must report, not raise
+        raise OSError("offline")
+
+    monkeypatch.setattr(urllib.request, "urlopen", _offline)
     r = translate_text("hello", target_lang="de")
     assert r.get("ok") is False and "Too many requests" in r.get("error", ""), r
 

@@ -322,7 +322,7 @@ def generate_sql(question: str, schema: str = "", db_path: str = "") -> dict:
 
     return context
 
-def scipy_compute(operation: str, params: dict | None = None) -> dict:
+def scipy_compute(operation: str, params: dict | None = None, **inputs) -> dict:
     """
     Scientific computation via scipy.
     Operations: stats.describe | stats.ttest | stats.correlation | stats.normalize |
@@ -343,7 +343,18 @@ def scipy_compute(operation: str, params: dict | None = None) -> dict:
 
     if params is None:
         params = {}
+    # Inputs given beside params instead of inside it (live, Qwen4: func/a/b, or function/lower_bound/upper_bound)
+    _names = {"function": "func", "f": "func", "expression": "func", "lower_bound": "a", "lower": "a",
+              "upper_bound": "b", "upper": "b"}
+    params = {**{_names.get(k, k): v for k, v in inputs.items()}, **params}
     op = operation.lower().strip()
+    # Models name the operation without its module ("integrate", "minimize") and write the function as a Python
+    # lambda; both mean the same call (live, Qwen4: "Unknown operation: integrate", "name 'Lambda' is not defined").
+    op = {"integrate": "integrate.quad", "quad": "integrate.quad", "integral": "integrate.quad",
+          "minimize": "optimize.minimize", "describe": "stats.describe", "ttest": "stats.ttest",
+          "correlation": "stats.correlation", "pearson": "stats.correlation", "normalize": "stats.normalize"}.get(op, op)
+    if isinstance(params.get("func"), str):
+        params = {**params, "func": re.sub(r"^\s*lambda\s+x\s*:\s*", "", params["func"])}
 
     try:
         if op == "stats.describe":
@@ -401,6 +412,34 @@ def scipy_compute(operation: str, params: dict | None = None) -> dict:
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
+_TABLE_SUFFIXES = (".csv", ".tsv", ".json", ".xlsx", ".xls")
+
+
+def _rows_from_table_file(data):
+    """``data`` given as a table file ("data.csv" or ["data.csv"]) -> its rows as dicts; else None.
+
+    Live (Qwen4): "Cluster the rows of data.csv" called cluster_data(data="data.csv") and failed with
+    "could not convert string to float: 'data.csv'"; the model then wrote the code in its reply instead."""
+    name = data[0] if isinstance(data, list) and len(data) == 1 else data
+    if not isinstance(name, str) or not name.lower().endswith(_TABLE_SUFFIXES):
+        return None
+    target = Path(name)
+    if not target.is_absolute():
+        target = _get_sandbox() / target
+    if not inside_sandbox(target) or not target.is_file():
+        return None
+    import pandas as _pd
+
+    suffix = target.suffix.lower()
+    if suffix in (".xlsx", ".xls"):
+        df = _pd.read_excel(str(target))
+    elif suffix == ".json":
+        df = _pd.read_json(str(target))
+    else:
+        df = _pd.read_csv(str(target), sep="\t" if suffix == ".tsv" else ",")
+    return df.to_dict(orient="records")
+
+
 def cluster_data(data: list, n_clusters: int = 3, method: str = "kmeans", features: list | None = None) -> dict:
     """
     Cluster a dataset. method: 'kmeans' | 'dbscan' | 'hierarchical'
@@ -415,6 +454,9 @@ def cluster_data(data: list, n_clusters: int = 3, method: str = "kmeans", featur
     except ImportError:
         return {"ok": False, "error": "scikit-learn not installed: pip install scikit-learn"}
 
+    _rows = _rows_from_table_file(data)
+    if _rows is not None:
+        data = _rows
     if data and isinstance(data[0], dict):
         import pandas as _pd
         df = _pd.DataFrame(data)

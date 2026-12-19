@@ -217,8 +217,24 @@ def _deterministic_verify_retry(intent, state, cfg, workspace, _res, execute_fn,
 
 
 def _approval_break(intent, args, ctx) -> DispatchResult:
-    """Return a DispatchResult that requests approval and breaks the loop."""
-    al, _, _ = _imports()
+    """Return a DispatchResult that requests approval and breaks the loop.
+
+    The queued call is bound to the tool's real signature first, so the operator approves a call that CAN run.
+    Live on Qwen4, run_tests and scan_repo were queued with a `path` they do not take; the operator approved and
+    the call died with "unexpected keyword argument". A call missing a required argument is not queued at all:
+    the model gets the accepted names and retries."""
+    al, _, TOOLS = _imports()
+    _fn = (TOOLS.get(intent) or {}).get("fn") if isinstance(TOOLS, dict) else None
+    if _fn is not None and isinstance(args, dict):
+        from services.tools.tool_args import bind_tool_args
+
+        _b = bind_tool_args(intent, _fn, args)
+        if _b.get("error"):
+            record_step(ctx.state, {"action": intent, "result": {"ok": False, **_b["error"]}})
+            return DispatchResult(handled=True, flow="continue", goal=_rebuild_goal(ctx.state))
+        if not _b.get("passthrough"):
+            # keep preview-only keys the approval UI shows (diff) and the loop-internal goal out of the bound call
+            args = {**_b["args"], **{k: v for k, v in args.items() if k in ("diff",)}}
     al._approval_preview_diff(intent, args, ctx.workspace)
     approval_id = al._write_pending(intent, args)
     record_step(ctx.state, {
@@ -316,7 +332,9 @@ def _base_tool_handler(ctx: DispatchContext, tool_name: str, tool_fn, args: dict
 
     # --- execute ----------------------------------------------------------
     state["tool_calls"] += 1
-    result = tool_fn(**args)
+    from services.tools.tool_args import invoke_tool
+
+    result = invoke_tool(tool_name, tool_fn, args)
     al._register_exact_tool_call(state, tool_name, decision)
     rs.log_execution(tool_name, log_args)
 
@@ -324,7 +342,7 @@ def _base_tool_handler(ctx: DispatchContext, tool_name: str, tool_fn, args: dict
     _res = al._maybe_validate_tool_output(tool_name, result)
     _res, _, _ = _deterministic_verify_retry(
         tool_name, state, cfg, workspace, _res,
-        lambda: tool_fn(**args),
+        lambda: invoke_tool(tool_name, tool_fn, args),
         log_args,
     )
 

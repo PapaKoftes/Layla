@@ -118,7 +118,10 @@ def approve(req: dict, request: Request):
                 from services.observability._legacy_observability import TOOL_SOURCE_AGENT, tool_invocation_source
 
                 with tool_invocation_source(TOOL_SOURCE_AGENT):
-                    tool_result = TOOLS[tool_name]["fn"](**{k: v for k, v in args.items() if k not in _skip})
+                    from services.tools.tool_args import invoke_tool
+
+                    tool_result = invoke_tool(tool_name, TOOLS[tool_name]["fn"],
+                                              {k: v for k, v in args.items() if k not in _skip})
                 result_ok = bool((tool_result or {}).get("ok", False))
         except Exception as e:
             tool_result = {"ok": False, "error": str(e)}

@@ -292,6 +292,9 @@ def validate_tool_args(tool_name: str, args: dict[str, Any] | None) -> dict[str,
         val = args[key]
         if val is None:
             continue
+        coerced = _json_for_container(val, expected)
+        if coerced is not None:
+            args[key] = val = coerced
         if isinstance(expected, tuple):
             if not isinstance(val, expected):
                 return {
@@ -321,3 +324,180 @@ def validate_tool_invocation(
     if not isinstance(args, dict) or not args:
         return None
     return validate_tool_args(intent, args)
+
+
+_PATH_PARAMS = frozenset({"path", "file_path", "dxf_path", "db_path", "export_path", "original_path",
+                          "cwd", "root", "repo", "workspace_root"})
+_PATH_ALIASES = frozenset({
+    "path", "file", "filename", "file_name", "filepath", "file_path", "fname", "input", "input_path", "input_file",
+    "src", "source", "source_path", "image", "image_path", "img", "img_path", "photo", "video", "video_path",
+    "audio", "audio_path", "document", "doc", "doc_path", "pdf", "pdf_path", "target", "target_path", "location",
+    "dir", "directory", "folder", "folder_path", "project", "project_path", "working_dir", "workdir", "repo_path",
+})
+
+
+# The search-term argument under the names models use for it. Live (Qwen4): search_codebase was called with
+# {"query": ...} and refused with "missing required arg 'symbol'", so grep_code's request was never searched.
+_TEXT_PARAMS = frozenset({"symbol", "query", "pattern", "text", "term", "keyword"})
+_TEXT_ALIASES = frozenset({
+    "symbol", "query", "q", "pattern", "search", "search_term", "search_query", "term", "keyword", "text", "regex",
+    "needle", "identifier", "name", "function", "function_name", "class_name", "symbol_name",
+})
+
+
+def repair_arg_names(fn, args: dict) -> dict:
+    """Rename a model's alias to the one required argument it left out ("image_path" for ``path``, "query" for
+    ``symbol``). Only when exactly one required argument of that kind is missing and exactly one alias of it was
+    given, so nothing the model said is ever guessed over. Returns a new dict (or ``args`` unchanged)."""
+    import inspect
+
+    if not isinstance(args, dict) or fn is None:
+        return args
+    try:
+        params = inspect.signature(inspect.unwrap(fn)).parameters
+    except (TypeError, ValueError):
+        return args
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return args
+    missing = [n for n, p in params.items()
+               if p.default is inspect.Parameter.empty
+               and p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+               and args.get(n) in (None, "")]
+    if len(missing) != 1:
+        return args
+    want = missing[0]
+    group = _PATH_ALIASES if want in _PATH_PARAMS else (_TEXT_ALIASES if want in _TEXT_PARAMS else None)
+    if group is None:
+        return args
+    given = [k for k in args if k not in params and k.lower() in group and isinstance(args.get(k), str)
+             and args[k].strip()]
+    if len(given) != 1:
+        return args
+    out = {k: v for k, v in args.items() if k != given[0] and k != want}
+    out[want] = args[given[0]]
+    return out
+
+
+def invoke_tool(intent: str, fn, args: dict) -> dict:
+    """Call a registry tool with MODEL-SUPPLIED args. Never raises on a bad argument name.
+
+    THIS IS WHY THE AGENT HAD NEVER COMPLETED A TOOL-USING RUN. The call site was
+    `TOOLS[intent]["fn"](**args)` — the model's arguments splatted straight into the function with no
+    validation. A 3B invents plausible-but-wrong parameter names constantly, and every one of them
+    raised TypeError:
+
+        search_memories() got an unexpected keyword argument 'max_results'   (the real param is `n`)
+
+    Because `record_step(state, ...)` runs AFTER the call, the exception meant the step was never
+    recorded at all. Measured on the live DB: 104 completed runs over 16 days, ZERO with any tool
+    step — not because tools were never chosen, but because choosing one with a single wrong argument
+    name destroyed the turn before it could be logged. The caught exception then surfaced upstream as
+    a plain reply, so the failure looked like "the model prefers to reason" instead of a crash.
+
+    Model output is untrusted input. It is bound to the real signature here:
+      * unknown kwargs are DROPPED (a near-miss like `max_results` should not lose the whole turn);
+      * genuinely missing REQUIRED args return a structured error naming the accepted parameters, so
+        the model can retry correctly rather than being told only that something failed;
+      * a tool taking **kwargs is passed through untouched.
+
+    Introspection is only possible because BL-381 restored `functools.wraps` on the registry
+    decorator — before that every signature was erased and this fix could not have been written.
+    """
+    bound = bind_tool_args(intent, fn, args)
+    if bound.get("error"):
+        return {"ok": False, **bound["error"]}
+    if bound.get("passthrough"):
+        return _finite(fn(**args) if args else fn())
+    known, dropped, accepted = bound["args"], bound["ignored"], bound["accepted"]
+    try:
+        out = fn(**known) if known else fn()
+    except TypeError as e:
+        # Signature-shaped failure that binding did not catch — report, do not crash the run.
+        return {"ok": False, "error": f"{intent} rejected its arguments: {e}", "accepted_args": accepted}
+    if dropped and isinstance(out, dict):
+        out.setdefault("ignored_args", dropped)
+    return _finite(out)
+
+
+def _finite(value):
+    """NaN / infinity (an empty spreadsheet cell, a zero-variance statistic) as None. JSON has no NaN: live, a
+    read_excel result containing one made the whole POST /agent response fail with HTTP 500 and an empty reply."""
+    import math
+
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_finite(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(_finite(v) for v in value)
+    return value
+
+
+def _json_for_container(val, expected):
+    """A dict/list argument the model sent as JSON TEXT, parsed - or None. Live (Qwen4): update_project_memory's
+    ``patch`` arrived as '{"todos": [...]}' and was rejected "must be dict"; the content was right."""
+    import json as _json
+
+    want = expected if isinstance(expected, tuple) else (expected,)
+    if not isinstance(val, str) or not any(t in (dict, list) for t in want):
+        return None
+    s = val.strip()
+    if not s or s[0] not in "{[":
+        return None
+    try:
+        parsed = _json.loads(s)
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, want) else None
+
+
+def _container_from_annotation(ann) -> tuple:
+    """(dict,) / (list,) when a parameter annotation is a dict or list type (also as a string), else ()."""
+    text = ann if isinstance(ann, str) else getattr(ann, "__name__", None) or str(ann)
+    head = str(text).replace("typing.", "").strip().lower()
+    out = []
+    if head.startswith("dict") or "| dict" in head or head.startswith("optional[dict"):
+        out.append(dict)
+    if head.startswith("list") or "| list" in head or head.startswith("optional[list"):
+        out.append(list)
+    return tuple(out)
+
+
+def bind_tool_args(intent: str, fn, args: dict | None) -> dict:
+    """Bind model-supplied ``args`` to ``fn``'s real signature (the one owner of that rule).
+
+    Returns {"args": bound, "ignored": [...], "accepted": [...]}, or {"error": {...}} naming the accepted parameters
+    when a required one is missing, or {"passthrough": True} for a **kwargs / uninspectable callable. Used when a
+    call runs (invoke_tool) AND when it is queued for approval, so the operator approves a call that can run.
+    """
+    import inspect
+
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return {"passthrough": True}
+    params = sig.parameters
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return {"passthrough": True}
+    args = repair_arg_names(fn, dict(args or {}))
+    accepted = [n for n, p in params.items()
+                if p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)]
+    known = {k: v for k, v in args.items() if k in params}
+    dropped = sorted(set(args) - set(known))
+    missing = [n for n, p in params.items()
+               if p.default is inspect.Parameter.empty
+               and p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+               and n not in known]
+    # Alias repair ("image_path" for `path`, "query" for `symbol`) happened above in repair_arg_names - one owner,
+    # also run when the decision is anchored, so the schema check before dispatch sees the repaired names.
+    if missing:
+        return {"error": {"error": f"missing required argument(s) for {intent}: {', '.join(missing)}",
+                          "accepted_args": accepted, "ignored_args": dropped}}
+    for name, val in list(known.items()):
+        kinds = _container_from_annotation(params[name].annotation)
+        coerced = _json_for_container(val, kinds) if kinds else None
+        if coerced is not None:
+            known[name] = coerced
+    return {"args": known, "ignored": dropped, "accepted": accepted}

@@ -489,6 +489,14 @@ def _apply_prompt_cache(inst, cache_mb: int) -> bool:
 
 def _get_llm():
     global _llm
+    import runtime_safety
+    from services.llm.inference_router import inference_backend_uses_local_gguf
+
+    # One model, in one place. Live (2026-12-15, Basalt serving Qwen4): benchmark_hardware reached this and
+    # loaded the old local GGUF inside Layla's process - with the GPU full, +8 GB of RAM - which starved the
+    # engine until it refused every request. When a model server answers, nothing loads a second model here.
+    if not inference_backend_uses_local_gguf(runtime_safety.load_config()):
+        raise RuntimeError("inference runs on the model server; no local model is loaded in Layla's process")
     try:
         from llama_cpp import Llama
     except ImportError as e:

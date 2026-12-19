@@ -97,6 +97,8 @@ knowledge/fetched/
 knowledge/docs/
 # Operator imports via the app (personal; never committed)
 knowledge/imports/
+# Ingested docs and chat exports (ingest_docs / ingest_chat_export): personal, never committed
+knowledge/_ingested/
 # Curated base knowledge — committed as part of the project
 !knowledge/README.md
 !knowledge/layla-vision.md

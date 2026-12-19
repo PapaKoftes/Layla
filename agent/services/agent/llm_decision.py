@@ -103,6 +103,20 @@ def get_tools_for_goal(
                 names = (names & allowed) | {"reason", "read_file", "list_dir", "search_memories", "save_note"}
         except Exception as e:
             logger.warning("deterministic_toolchain_route failed: %s", e)
+        # The tools the operator's own words point at are never narrowed away. Live sweep (Qwen4, 2026-12-15):
+        # 94 of 196 plain requests ("Parse the G-code in part.nc", "Search arXiv for ...") were never OFFERED the
+        # tool they named - the task-type list for "research" has no search tool and the category filter drops
+        # every CAM tool from a "coding" request - so the model could only read files or answer from memory.
+        # The tools policy (profile / allow / deny) still applies; feature gates, missing deps and approval below.
+        if cfg.get("tool_routing_enabled", True):
+            try:
+                from layla.tools.registry import tool_recommend
+
+                _policy = resolve_effective_tools_for_route(cfg, rd, goal, tools_registry, skip_intent_filter=True)
+                _named = [r.get("tool") for r in (tool_recommend(route_goal).get("recommendations") or [])[:3]]
+                names |= {t for t in _named if t in _policy}
+            except Exception as e:
+                logger.debug("named-tool offer failed: %s", e)
         # Visibility cap (default 15) when routing narrows by intent.
         try:
             cap = int(cfg.get("tool_visibility_cap", 15) or 15)
@@ -208,6 +222,12 @@ def _drop_disabled_feature_tools(names: set, tools_registry: dict, cfg: dict) ->
         feat = meta.get("feature") if isinstance(meta, dict) else None
         if feat and feat not in enabled:
             continue
+        # A tool that only refuses until a setting is on (Elasticsearch, the MCP client, a CAM bridge URL) is not
+        # offered while it is off. Live sweep: the model chose memory_elasticsearch_search and got
+        # "elasticsearch_disabled" instead of searching memory with the tool that works.
+        need = meta.get("requires_config") if isinstance(meta, dict) else None
+        if need and not cfg.get(str(need)):
+            continue
         kept.add(n)
     # never let the filter strip the core reasoning tools
     return kept | ({"reason"} & set(names))
@@ -241,7 +261,8 @@ def _drop_missing_dependency_tools(names: set, tools_registry: dict) -> set:
     for n in names:
         meta = tools_registry.get(n) or {}
         req = meta.get("requires") if isinstance(meta, dict) else None
-        if req and not _module_installed(str(req)):
+        # "ruff|black": any one of them is enough (code_format uses whichever is installed).
+        if req and not any(_module_installed(m.strip()) for m in str(req).split("|") if m.strip()):
             continue
         kept.add(n)
     return kept | ({"reason"} & set(names))

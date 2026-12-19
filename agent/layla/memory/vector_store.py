@@ -972,6 +972,16 @@ def _search_hybrid_weighted(query: str, k: int, *, coding_boost: bool = False) -
 
 
 def search_hybrid(query: str, k: int = 5, *, coding_boost: bool = False) -> list[dict]:
+    """Hybrid search without Layla's own reflection rows. The SQL/BM25 side already excluded them; the vector side
+    did not, so live (Qwen4) "Recall what you remember about aluminum" listed "Reflection (Recall what you remember
+    about aluminum.): Worked: ..." rows instead of memories."""
+    from layla.memory.internal_rows import is_internal_learning
+
+    found = _search_hybrid_all(query, k * 2 + 4, coding_boost=coding_boost) if k > 0 else []
+    return [r for r in found if not is_internal_learning(r)][:k]
+
+
+def _search_hybrid_all(query: str, k: int = 5, *, coding_boost: bool = False) -> list[dict]:
     """
     Hybrid BM25 + dense vector search fused via Reciprocal Rank Fusion.
     BM25 catches exact keyword/code matches; vector catches semantic similarity.
@@ -1265,6 +1275,11 @@ def search_memories_full(
             results = _reciprocal_rank_fusion([results, fts_hits], k=20)
     except Exception as _exc:
         logger.debug("vector_store:L590: %s", _exc, exc_info=False)
+    # HyDE and FTS hits join after search_hybrid's filter: drop Layla's own reflection rows here too (live, one
+    # still came back at #7 of "What do you know about fixture plate?").
+    from layla.memory.internal_rows import is_internal_learning
+
+    results = [r for r in results if not is_internal_learning(r)]
 
     # Step 2b: light rerank → top 10 (reduce before expensive cross-encoder)
     light_k = min(cross_encoder_limit, 10)

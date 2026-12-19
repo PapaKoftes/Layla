@@ -736,7 +736,12 @@ def json_query(path: str, query: str = "") -> dict:
         data = _json.loads(target.read_text(encoding="utf-8"))
         if not query:
             return {"ok": True, "data": str(data)[:4000]}
-        parts = query.split(".")
+        # Also accept the JSONPath/jq spellings models write: "$.users[0].name", ".users[0]", "users[0]['name']".
+        import re as _re
+
+        q = _re.sub(r"\[\s*['\"]?([^\]'\"]+)['\"]?\s*\]", r".\1", query.strip())
+        q = _re.sub(r"^\$?\.?", "", q)
+        parts = [x for x in q.split(".") if x != ""]
         val = data
         for p in parts:
             if isinstance(val, dict):
@@ -1125,6 +1130,8 @@ def hash_file(path: str, algorithm: str = "sha256") -> dict:
 def base64_tool(data: str, mode: str = "encode", encoding: str = "utf-8") -> dict:
     """Base64 encode/decode. mode: encode | decode | encode_url | decode_url."""
     import base64 as _b64
+    mode = {"encoding": "encode", "decoding": "decode", "b64encode": "encode", "b64decode": "decode"}.get(
+        str(mode or "encode").strip().lower(), str(mode or "encode").strip().lower())
     try:
         if mode == "encode":
             result = _b64.b64encode(data.encode(encoding)).decode("ascii")

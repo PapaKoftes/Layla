@@ -711,18 +711,30 @@ def _run_planning_block(
     # genuinely long request; explicit planning requests ("analyze/implement/research ...") still plan through
     # should_plan. (Until the planner's JSON parsing was fixed every plan came back empty, so this path had never
     # actually run; with real steps it turned one-line questions into slow nested multi-run plans.)
-    _len_score = min(1.0, (len(goal or "") + len(context or "")) / 1200.0)
+    # Judge the OPERATOR's words, not the enriched goal. Live sweep (Qwen4, 2026-12-15): "Summarize in 2
+    # sentences: ..." and "Analyze the G-code in part.gcode." were planned - the workspace line and retrieved
+    # memories made the goal long and full of keywords - and every step failed, 3-5 minutes each, with a list of
+    # "step_failed" lines as the reply. Same flaw tool routing had (services/agent/llm_decision.py).
+    _op_goal = goal
+    try:
+        from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+        _orig = (state.get("original_goal") or "").strip()
+        _op_goal = strip_enrichment_prefix(_orig if _orig and (goal or "").startswith(_orig) else goal) or goal
+    except Exception as _e:
+        logger.debug("planning: operator text unavailable: %s", _e)
+    _len_score = min(1.0, (len(_op_goal or "") + len(context or "")) / 1200.0)
     _force_plan = (
         _cs_f >= _thr
         and _len_score >= _thr
-        and not _is_lightweight_chat_turn(goal, reasoning_mode)
+        and not _is_lightweight_chat_turn(_op_goal, reasoning_mode)
     )
     # A plan STEP never plans again. Steps carry plan_depth >= 1; the force-plan path above ignored depth and
     # should_plan allowed nesting to max_plan_depth, so a step re-planned itself into a plan of steps that
     # re-planned again (live: /plans/{id}/execute ran three nested levels of plans and never finished).
     if int(plan_depth or 0) >= 1:
         return None
-    _non_trivial = bool(should_plan(goal, cfg, plan_depth=plan_depth, state=state) or _force_plan)
+    _non_trivial = bool(should_plan(_op_goal, cfg, plan_depth=plan_depth, state=state) or _force_plan)
     # A self-contained general question (how-to / explain / code-gen with no concrete file/repo)
     # is answered directly by the streamed reason path. Never route it into multi-step planning
     # + tools — on a small local model that thrashes to the tool limit and cannot stream, so the
@@ -731,7 +743,7 @@ def _run_planning_block(
     # answerable from the model alone by definition, so a plan is never the right route.
     try:
         from services.agent.response_builder import is_self_contained_question as _isq
-        if _isq(goal or ""):
+        if _isq(_op_goal or ""):
             return None
     except Exception as _e:
         logger.debug("self-contained plan-skip check failed: %s", _e)
@@ -890,6 +902,16 @@ def _run_planning_block(
                 logger.debug("agent_loop: %s", e)
             goal = state.get("original_goal") or goal
             continue
+        # A plan in which NOTHING worked is not an answer. Live sweep (2026-12-15): the operator got only
+        # "1. ...: step_failed / 2. ...: step_failed" after minutes of retries. Hand the turn to the normal loop,
+        # which answers (or uses a tool) directly.
+        _done = plan_result.get("steps_done") if isinstance(plan_result, dict) else None
+        if isinstance(_done, list) and _done and all(
+            isinstance(s, dict) and s.get("result_status") in ("step_failed", "error") for s in _done
+        ):
+            logger.info("plan: no step succeeded (%d steps); answering without the plan", len(_done))
+            state["plan_failed_fallback"] = True
+            return None
         log_agent_plan_completed(steps=len(plan_result.get("steps_done", [])))
         _emit_run_telemetry(state, True)
         # Maturity: award XP for successful plan execution

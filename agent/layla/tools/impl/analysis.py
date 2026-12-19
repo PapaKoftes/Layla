@@ -704,39 +704,54 @@ def classify_text(text: str, labels: list | None = None, threshold: float = 0.0)
     top = max(scores_norm, key=lambda x: scores_norm[x])
     return {"ok": True, "method": "keyword-fallback", "text_preview": text[:80], "scores": scores_norm, "top": top}
 
+def _translate_mymemory(text: str, target_lang: str, source_lang: str) -> str:
+    """MyMemory's free API (no key; takes ISO 639-1 codes and 'autodetect'). Raises on any failure."""
+    import json as _json
+    import urllib.parse
+    import urllib.request
+
+    src = "autodetect" if source_lang in ("", "auto") else source_lang
+    out = []
+    for i in range(0, len(text), 480):  # the free tier caps a request at 500 bytes of query text
+        q = urllib.parse.urlencode({"q": text[i:i + 480], "langpair": f"{src}|{target_lang}"})
+        req = urllib.request.Request("https://api.mymemory.translated.net/get?" + q, headers={"User-Agent": "Layla/1.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = _json.loads(resp.read())
+        if int(data.get("responseStatus") or 0) != 200:
+            raise RuntimeError(str(data.get("responseDetails") or data.get("responseStatus"))[:200])
+        out.append((data.get("responseData") or {}).get("translatedText") or "")
+    return " ".join(x for x in out if x)
+
+
 def translate_text(text: str, target_lang: str = "en", source_lang: str = "auto") -> dict:
     """
-    Translate text. Uses deep-translator (Google backend) if installed.
-    Falls back to LibreTranslate public API (rate-limited, no key required).
+    Translate text. Tries Google (via deep-translator, if installed), then MyMemory's free API - each is a
+    free public service that throttles on its own schedule, so one failing must not end the attempt.
     target_lang: ISO 639-1 code (en, fr, de, es, zh, ja, ar, ru, pt, it, ko)
     source_lang: ISO 639-1 code or 'auto'
     """
+    if not (text or "").strip():
+        return {"ok": False, "error": "Empty text"}
+    failures: list[str] = []
     try:
         from deep_translator import GoogleTranslator
-        src = source_lang if source_lang != "auto" else "auto"
-        translator = GoogleTranslator(source=src, target=target_lang)
-        chunks = [text[i:i+4999] for i in range(0, len(text), 4999)]
-        translated_chunks = [translator.translate(chunk) for chunk in chunks]
-        translated = " ".join(c for c in translated_chunks if c)
-        return {"ok": True, "method": "google-translate", "source_lang": source_lang, "target_lang": target_lang, "translated": translated, "original_chars": len(text)}
+
+        translator = GoogleTranslator(source=source_lang or "auto", target=target_lang)
+        chunks = [text[i:i + 4999] for i in range(0, len(text), 4999)]
+        translated = " ".join(c for c in (translator.translate(chunk) for chunk in chunks) if c)
+        return {"ok": True, "method": "google-translate", "source_lang": source_lang, "target_lang": target_lang,
+                "translated": translated, "original_chars": len(text)}
     except ImportError:
-        pass
-    except Exception as e:  # rate limit / network / service error: report it, never raise out of the tool
-        return {"ok": False, "method": "google-translate", "error": f"translation service error: {e}"[:400]}
-    # Fallback: LibreTranslate public API
+        failures.append("google: deep-translator not installed")
+    except Exception as e:  # rate limit / network / service error: try the next service
+        failures.append(f"google: {e}"[:200])
     try:
-        import json as _json
-        import urllib.request
-        payload = _json.dumps({"q": text[:2000], "source": source_lang if source_lang != "auto" else "en", "target": target_lang, "format": "text"}).encode()
-        req = urllib.request.Request(
-            "https://libretranslate.com/translate", data=payload,
-            headers={"Content-Type": "application/json"}, method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = _json.loads(resp.read())
-            return {"ok": True, "method": "libretranslate-public", "source_lang": source_lang, "target_lang": target_lang, "translated": data.get("translatedText", ""), "original_chars": len(text)}
+        translated = _translate_mymemory(text, target_lang, source_lang)
+        return {"ok": True, "method": "mymemory", "source_lang": source_lang, "target_lang": target_lang,
+                "translated": translated, "original_chars": len(text)}
     except Exception as e:
-        return {"ok": False, "error": f"Translation requires deep-translator: pip install deep-translator. Error: {e}"}
+        failures.append(f"mymemory: {e}"[:200])
+    return {"ok": False, "error": "every translation service failed: " + " | ".join(failures)}
 
 def text_stats(text: str) -> dict:
     """

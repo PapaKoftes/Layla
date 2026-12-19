@@ -257,7 +257,8 @@ def run_remote_gbnf_agent_decision(
         return None
     # A llama.cpp-compatible server that refuses request grammars (Basalt without --gbnf-grammar on answers 400):
     # stop sending them, once, and say how to turn them on, instead of a wasted request on every decision.
-    if text.startswith("Request failed:") and "400" in text:
+    # inference_router._request_failed_message: "The model server refused the request (HTTP 400): ..."
+    if "refused the request (HTTP 400)" in text:
         _grammar_refused.add(_url)
         logger.warning("model server %s refused a request grammar (HTTP 400): tool decisions run unconstrained. "
                        "Basalt: start it with --gbnf-grammar on", _url)
