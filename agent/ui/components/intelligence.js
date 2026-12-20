@@ -3,9 +3,11 @@
  *
  * Surfaces the flagship intelligence-tier backends that had NO UI door: mood (/mood),
  * goals (/goals), world model (/world), timeline (/timeline), decisions (/decisions), and
- * learned skills (/skills/learned). Read-only cards. Reuses the overlay shell + sysdiag tokens.
+ * learned skills (/skills/learned, forget one), search in past decisions. Reuses the overlay shell + sysdiag tokens.
  * ⌘K → "Intelligence".
  */
+
+import { api } from './overlay-shell.js';
 
 let _root = null;
 let _open = false;
@@ -36,6 +38,24 @@ function _rel(iso) {
   if (s < 3600) return T("intel.rel.m", "{n}m ago", { n: Math.floor(s / 60) });
   if (s < 86400) return T("intel.rel.h", "{n}h ago", { n: Math.floor(s / 3600) });
   return T("intel.rel.d", "{n}d ago", { n: Math.floor(s / 86400) });
+}
+
+const _attr = (s) => _esc(s).replace(/"/g, "&quot;");
+function _decisionRows(ds) {
+  return ds.slice(0, 8).map((d) => '<div style="margin-bottom:2px">• ' + _esc([d.goal, d.chosen_name || d.chosen].filter(Boolean).join(" → ")) + "</div>").join("") ||
+    '<div class="sysdiag-muted">' + _esc(T("intel.decisions.none", "No match.")) + "</div>";
+}
+function _wire(body, decisions) {
+  body.querySelectorAll("[data-forget]").forEach((b) => b.addEventListener("click", () => {
+    if (!window.confirm(T("intel.skills.forget", "Forget") + ": " + b.dataset.forget + "?")) return;
+    api("DELETE", "/skills/learned/" + encodeURIComponent(b.dataset.forget)).then(_load).catch((e) => { b.textContent = e.message; });
+  }));
+  const q = body.querySelector(".intel-dsearch");
+  if (q) q.addEventListener("input", async () => {
+    const text = q.value.trim();
+    const d = text ? await _get("/decisions/search?q=" + encodeURIComponent(text)) : { decisions };
+    if (q.value.trim() === text) body.querySelector(".intel-dlist").innerHTML = _decisionRows((d && d.decisions) || []);
+  });
 }
 
 function _card(title, sigil, bodyHtml) {
@@ -139,7 +159,8 @@ async function _load() {
   if (decisions) {
     const ds = decisions.decisions || [];
     const body2 = ds.length
-      ? ds.slice(0, 5).map((d) => '<div style="margin-bottom:2px">• ' + _esc([d.goal, d.chosen_name || d.chosen].filter(Boolean).join(" → ")) + "</div>").join("")
+      ? '<input type="search" class="settings-select intel-dsearch" style="width:100%;margin-bottom:4px" placeholder="' + _attr(T("intel.decisions.search", "Search decisions")) +
+        '" aria-label="' + _attr(T("intel.decisions.search", "Search decisions")) + '"><div class="intel-dlist">' + _decisionRows(ds) + "</div>"
       : '<div class="sysdiag-muted">' + _esc(T("intel.decisions.empty", "No recorded decisions yet.")) + "</div>";
     cards.push(_card(T("intel.card.decisions", "Decisions"), "⚖", '<div style="font-size:0.68rem;color:var(--text)">' + body2 + "</div>"));
   }
@@ -148,13 +169,15 @@ async function _load() {
   if (skills) {
     const sk = skills.skills || [];
     const body2 = sk.length
-      ? sk.slice(0, 6).map((s) => '<div style="margin-bottom:2px">• ' + _esc(s.name || "") +
-          (s.step_count ? ' <span style="color:var(--text-dim)">(' + _esc(s.step_count) + " " + _esc(T("intel.skills.steps", "steps")) + ")</span>" : "") + "</div>").join("")
+      ? sk.map((s) => '<div style="margin-bottom:2px">• ' + _esc(s.name || "") +
+          (s.step_count ? ' <span style="color:var(--text-dim)">(' + _esc(s.step_count) + " " + _esc(T("intel.skills.steps", "steps")) + ")</span>" : "") +
+          ' <button type="button" class="setup-btn" data-forget="' + _attr(s.name || "") + '">' + _esc(T("intel.skills.forget", "Forget")) + "</button></div>").join("")
       : '<div class="sysdiag-muted">' + _esc(T("intel.skills.empty", "Layla learns reusable skills from finished multi-step tasks — none yet.")) + "</div>";
     cards.push(_card(T("intel.card.skills", "Learned skills"), "⚔", '<div style="font-size:0.68rem;color:var(--text)">' + body2 + "</div>"));
   }
 
   body.innerHTML = cards.length ? cards.join("") : '<div class="sysdiag-muted" style="grid-column:1/-1">' + _esc(T("intel.nothing_loaded", "Nothing loaded.")) + "</div>";
+  _wire(body, (decisions && decisions.decisions) || []);
 }
 
 export function openIntelligence() {

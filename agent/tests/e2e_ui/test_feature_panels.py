@@ -137,3 +137,64 @@ def test_an_aspect_can_be_switched_off_and_on_without_a_reload(page: Page, base_
         box.check()
     expect(page.locator("#btn-brigid")).to_have_count(1)
     expect(page.locator("#aspect-opt-morrigan")).not_to_have_attribute("style", "display: none;")
+
+
+def _ready(page: Page, base_url: str) -> None:
+    _dismiss_wizard(page)
+    page.on("dialog", lambda d: d.accept())
+    page.goto(f"{base_url}/ui", wait_until="domcontentloaded", timeout=90000)
+    expect(page.locator("#msg-input")).to_be_visible(timeout=45000)
+
+
+def test_a_forked_chat_can_be_compared_with_its_original(page: Page, base_url: str) -> None:
+    from layla.memory import conversations as C  # same data dir as the server (LAYLA_DATA_DIR is inherited)
+
+    C.create_conversation("e2e-root", title="Shelf plan")
+    for role, text in (("user", "Plan a shelf"), ("assistant", "Oak or pine?")):
+        C.append_conversation_message("e2e-root", role, text)
+    fork = C.fork_conversation("e2e-root", new_title="Shelf in oak")
+    C.append_conversation_message("e2e-root", "user", "Pine <i>please</i>")
+    C.append_conversation_message(fork["id"], "user", "Oak please")
+    _ready(page, base_url)
+    row = page.locator(f'[data-conv-id="{fork["id"]}"]')
+    expect(row).to_have_count(1, timeout=15000)
+    expect(page.locator('[data-conv-id="e2e-root"] button', has_text="⇄")).to_have_count(0)
+    row.locator("button", has_text="⇄").dispatch_event("click")
+    panel = page.locator("#branches")
+    expect(panel.locator(".sysdiag-muted")).to_have_text("2 messages in common, then:")
+    expect(panel.locator(".mac-item").nth(0)).to_contain_text("Oak please")
+    expect(panel.locator(".mac-item").nth(1)).to_contain_text("Pine <i>please</i>")
+
+
+def test_decisions_are_searchable_and_a_learned_skill_can_be_forgotten(page: Page, base_url: str) -> None:
+    from services.memory import decision_memory as dm
+    from services.skills import skill_acquisition as sa
+    from tests.test_skill_acquisition import _RUN
+
+    assert sa.acquire_from_run(_RUN, name="e2e-skill")["ok"], "PROBE BROKEN"
+    for goal, chosen in (("Which wood for the shelf", "Oak"), ("Which glue to use", "PVA")):
+        dm.record_decision(goal, chosen)
+    _ready(page, base_url)
+    page.evaluate("window.openIntelligence ? window.openIntelligence() : document.querySelector('[data-action=\"openIntelligence\"]').click()")
+    panel = page.locator("#intelligence")
+    expect(panel.locator(".intel-dlist")).to_contain_text("Which glue to use", timeout=15000)
+    panel.locator(".intel-dsearch").fill("shelf")
+    expect(panel.locator(".intel-dlist")).not_to_contain_text("glue")
+    expect(panel.locator(".intel-dlist")).to_contain_text("Which wood for the shelf")
+    panel.locator('[data-forget="e2e-skill"]').click()
+    expect(panel.locator('[data-forget="e2e-skill"]')).to_have_count(0)
+    assert sa.get_learned_skill("e2e-skill") is None
+
+
+def test_a_memory_conflict_can_be_settled(page: Page, base_url: str) -> None:
+    from services.memory.consistency_guard import list_conflicts
+    from tests.test_consistency_guard import _flagged, _left
+
+    old, new, _cid = _flagged("The e2e retry limit is 3 attempts before giving up", "The e2e retry limit is 5 attempts before giving up")
+    _ready(page, base_url)
+    page.evaluate("document.querySelector('[data-action=\"runMemorySelfCheck\"]').click()")
+    row = page.locator("[data-conflict]", has_text="e2e retry limit")
+    expect(row).to_have_count(1, timeout=30000)
+    row.locator('[data-keep="new"]').dispatch_event("click")
+    expect(row).to_have_count(0)
+    assert new in _left() and old not in _left() and list_conflicts() == []

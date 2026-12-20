@@ -41,6 +41,7 @@ Models the bundled llama-cpp-python cannot load (Qwen4) run in a separate engine
 - **Self-reflection works again, as an option.** The switch had done nothing since a refactor in May. Turned on, Layla checks longer answers that used no tools and adds what she doubts as a labelled second look. It is off by default: in testing it found real mistakes but was sometimes wrong itself.
 - **Fixed: leaked speaker labels from newer aspects.** A stray "[Brigid]:" or custom-aspect label is now removed from replies the way the first six aspects' labels were.
 - **Requests to work on existing code open the code.** "Fix the failing tests" or "add a dark mode to the app" was treated as a general question and answered without looking at a single file.
+- **Contradicting memories can be settled** from the memory self-check: keep one, the other, or both. A forked chat can be compared with its original (⇄), past decisions can be searched, and a learned skill can be forgotten.
 - **Aspects can be switched on and off while Layla runs.** One that is off takes no questions and joins no council; her memories stay.
 - **Goals get a screen.** Add goals, note progress, and finish, pause, resume or drop them.
 - **Fixed: aspects preferred tools that do not exist**, and the top bar cut off its right-hand buttons in windows narrower than about 1210 px.

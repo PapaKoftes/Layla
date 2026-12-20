@@ -5,6 +5,7 @@
  * Depends on: services/utils.js (showToast, escapeHtml), services/utils.js (laylaConfirm)
  */
 
+import { api } from './overlay-shell.js';
 import { showToast, escapeHtml, laylaConfirm } from '../services/utils.js';
 
 // ── State ───────────────────────────────────────────────────────────────────
@@ -353,14 +354,23 @@ export async function runMemorySelfCheck() {
       if (conflicts.length) {
         html += '<div style="margin-top:6px;font-size:0.66rem;color:#ffb454">' + _mesc(T('mem.selfcheck.conflicts', '{n} conflict(s):', { n: conflicts.length })) + '</div>';
         html += conflicts.slice(0, 12).map((c) => {
-          const txt = c.summary || c.description || c.detail
-            || (c.new_content && c.existing_content ? (c.new_content + ' <-> ' + c.existing_content) : JSON.stringify(c));
-          return '<div style="font-size:0.64rem;color:var(--text);margin:2px 0">- ' + escapeHtml(String(txt).slice(0, 140)) + '</div>';
+          const btn = (keep, label) => '<button type="button" class="setup-btn" data-keep="' + keep + '">' + _mesc(label) + '</button>';
+          return '<div class="mac-item" data-conflict="' + Number(c.id) + '"><div class="mac-desc">' + _mesc(c.existing_content) + '</div>'
+            + '<div class="mac-desc">' + _mesc(c.new_content) + '</div><div class="mac-params">'
+            + btn('existing', T('mem.conflict.keep_old', 'Keep the first'))
+            + btn('new', T('mem.conflict.keep_new', 'Keep the second')) + btn('both', T('mem.conflict.both', 'Both are right')) + '</div></div>';
         }).join('');
       } else {
         html += '<div style="margin-top:6px;font-size:0.66rem;color:#4dff88">' + _mesc(T('mem.selfcheck.no_conflicts', 'No conflicts found — memory looks consistent.')) + '</div>';
       }
       out.innerHTML = html;
+      out.querySelectorAll('[data-conflict] button').forEach((b) => b.addEventListener('click', async () => {
+        const row = b.closest('[data-conflict]');
+        try {
+          await api('POST', '/memory/conflicts/' + row.dataset.conflict + '/resolve', { keep: b.dataset.keep });
+          row.remove();
+        } catch (e) { showToast(T('mem.conflict.failed', 'Not changed: {err}', { err: e.message })); }
+      }));
     }
     showToast(T('mem.selfcheck.complete', 'Memory self-check complete'));
   } catch (_e) {
