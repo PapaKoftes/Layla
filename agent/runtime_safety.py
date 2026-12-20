@@ -1199,6 +1199,7 @@ def load_config() -> dict:
             # Genuinely-necessitated OFF (security): explicit False here so a blanket flip-on is
             # visible in the diff, not a silent absence. See the item-9 defaults-lock test.
             "plugins_enabled": False,
+            "plugins_disabled": [],  # plugin folders that are switched off one by one
             "skill_venv_enabled": False,
             "skill_packs_execute_enabled": False,
             "allow_legacy_remote_api_key": False,

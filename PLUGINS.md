@@ -65,7 +65,7 @@ curl -X POST localhost:8000/plugins/validate -H 'Content-Type: application/json'
 
 ## Distribution
 
-- **Local:** drop the folder in `plugins/` and restart.
+- **Local:** drop the folder in `plugins/` and press **Reload plugins** in the Plugins screen. Each plugin can be switched off there.
 - **Git:** `install_from_git(url)` (see `services/skills/skill_packs.py`) clones and installs.
 
 Keep plugins small and declarative; prefer standing on existing tools over shipping code.

@@ -132,3 +132,14 @@ def test_a_lock_that_would_do_nothing_or_lock_everyone_out_is_rejected(client, l
     r = client.put("/aspects/tool-locks", json={"locks": locks})
     assert r.status_code == 400 and why in r.json()["error"]
     assert client.get("/aspects/tool-locks").json()["locks"] == {}
+
+
+def test_a_tool_that_is_switched_off_stays_off():
+    from services.tools.tool_policy import resolve_effective_tools_for_route as allowed
+
+    basics = ["read_file", "list_dir", "search_memories", "save_note"]  # these are added back when none is left
+    every = allowed({}, None, "x", TOOLS, skip_intent_filter=True)
+    assert set(basics) <= every, "PROBE BROKEN"
+    assert allowed({"tools_deny": basics}, None, "x", TOOLS, skip_intent_filter=True) == every - set(basics)
+    by_provider = {"remote_model_name": "qwen4", "tools_by_provider": {"qwen4": {"tools_deny": basics}}}
+    assert allowed(by_provider, None, "x", TOOLS, skip_intent_filter=True).isdisjoint(basics)

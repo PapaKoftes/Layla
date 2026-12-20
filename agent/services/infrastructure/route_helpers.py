@@ -9,23 +9,6 @@ from typing import Any
 
 logger = logging.getLogger("layla")
 
-_plugins_cache: dict = {}
-_plugins_cache_ts: float = 0.0
-_PLUGINS_CACHE_TTL: float = 60.0
-
-
-def get_cached_plugins(cfg: dict) -> dict:
-    """Avoid rescanning plugins on every UI refresh."""
-    global _plugins_cache, _plugins_cache_ts
-    now = time.time()
-    if _plugins_cache and (now - _plugins_cache_ts) < _PLUGINS_CACHE_TTL:
-        return _plugins_cache
-    from services.skills.plugin_loader import load_plugins
-
-    _plugins_cache = load_plugins(cfg)
-    _plugins_cache_ts = now
-    return _plugins_cache
-
 
 def _values_agree(a: Any, b: Any) -> bool:
     """Is the stored value the same value as the effective one?

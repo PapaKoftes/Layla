@@ -51,6 +51,7 @@ _REMOTE_PROTECTED_KEYS = frozenset({
     # (re)load would exec_module() any tools.py in plugins_dir. Protect the gate itself, plus the hook /
     # skill-venv code-execution toggles.
     "plugins_enabled",
+    "plugins_disabled",
     "agent_hooks_enabled",
     "hooks_require_allow_run",
     "skill_venv_enabled",

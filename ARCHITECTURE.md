@@ -99,6 +99,8 @@ Client
 
 **Aspect switch**: `orchestrator._load_aspects()` returns only the aspects that are on (`aspects_disabled`, `GET /aspects`, `PUT /aspects/{id}/enabled`), so routing, councils, the API and the UI follow at once. `load_every_aspect()` is for screens that also show the ones that are off.
 
+**Plugins at runtime**: `plugin_loader.load_plugins()` takes back everything plugins registered and loads again (`POST /plugins/reload`, `PUT /plugins/{id}/enabled`, both local only); `current_plugins()` only reads. `step_formatting.VALID_TOOLS` is a live view of `TOOLS`.
+
 **Aspect locks**: `services/tools/aspect_locks.py` (`aspect_tool_locks`, `GET`/`PUT /aspects/tool-locks`) removes tools reserved for other aspects from the offered set and refuses them at the guard, in a batch and as the target of `schedule_task`. `schedule_task` itself refuses any tool that needs approval, because a job runs with nobody there to approve it.
 
 **agent_loop.autonomous_run():**

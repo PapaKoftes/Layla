@@ -312,9 +312,9 @@ def run_diagnostics(include_llm: bool = False) -> dict[str, Any]:
     # Plugins
     try:
         import runtime_safety
-        from services.skills.plugin_loader import load_plugins
+        from services.skills.plugin_loader import current_plugins
         cfg = runtime_safety.load_config()
-        pl = load_plugins(cfg)
+        pl = current_plugins(cfg)
         report["checks"]["plugins"] = {
             "skills_added": pl.get("skills_added", 0),
             "tools_added": pl.get("tools_added", 0),

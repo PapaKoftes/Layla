@@ -16,8 +16,9 @@ logger = logging.getLogger("layla")
 
 __all__ = ["VALID_TOOLS", "format_steps", "replace_tool_result_echo", "summarize_steps_deterministic"]
 
-# Valid tool names for LLM decision (must match TOOLS registry)
-VALID_TOOLS: frozenset[str] = frozenset(TOOLS.keys())
+# Valid tool names for LLM decision: a live view of the registry. It was a frozenset taken at import, before plugins
+# load, so every tool a plugin added was refused as unknown.
+VALID_TOOLS = TOOLS.keys()
 
 
 def format_steps(steps: list) -> str:

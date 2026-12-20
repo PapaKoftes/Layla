@@ -518,7 +518,7 @@ def test_gate_copy_is_not_hardcoded_in_the_ui():
 # Captured at BL-390. This slice ADDS a way to find things; removing a palette entry is a regression.
 # A new entry is fine — this set is a floor, not an equality check.
 _PALETTE_FLOOR = {
-    "automation", "manual", "tool-locks", "goals", "aspect-switch",
+    "automation", "manual", "tool-locks", "goals", "aspect-switch", "plugins",
     "agent-tasks", "approvals", "chat-clear", "chat-export", "chat-new", "chat-retry", "codex",
     "custom-aspect", "debate", "german", "go-artifacts", "go-dashboard", "go-lab", "go-library",
     "go-memories", "go-models", "go-research", "go-settings", "improvements", "intake-quiz",
@@ -560,7 +560,7 @@ def test_working_panels_are_browsable_not_only_searchable():
         "openPlans", "openGoals", "openMacros", "openAutomation", "openManual", "openAgentTasks", "openKb",           # Work
         "openJournal", "openCodex", "openVerify", "openTutor",           # Memory & learning
         "openIntelligence", "openImprovements", "openCharacterLab",
-        "openCustomAspect", "openAspectSwitch", "openToolLocks", "openIntakeQuiz", "openDebate",              # Layla herself
+        "openCustomAspect", "openAspectSwitch", "openPlugins", "openToolLocks", "openIntakeQuiz", "openDebate",              # Layla herself
         "openSystemDiagnostics", "openSelfTest", "openToolsHistory",
         "openApprovals", "openMarketplace", "openSetupProfiles",
         "openSync", "openWelcome",                                       # System & trust

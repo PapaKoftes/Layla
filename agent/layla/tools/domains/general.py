@@ -177,9 +177,7 @@ TOOLS = {
         "category": "code",
         "description": "Run a structured LLM task with a JSON schema for the output format.",
     },
-    # ONE static tool, not a key per installed pack: VALID_TOOLS is frozenset(TOOLS.keys())
-    # captured at import (services/agent/step_formatting.py), so a dynamically-added per-pack
-    # key would be rejected by the decision loop as an unknown tool. The pack id is an argument.
+    # ONE static tool, not a key per installed pack: the pack id is an argument.
     "run_skill_pack": {
         "fn_key": "run_skill_pack",
         "dangerous": True, "require_approval": True, "risk_level": "high",

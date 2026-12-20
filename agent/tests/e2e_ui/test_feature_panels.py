@@ -198,3 +198,44 @@ def test_a_memory_conflict_can_be_settled(page: Page, base_url: str) -> None:
     row.locator('[data-keep="new"]').dispatch_event("click")
     expect(row).to_have_count(0)
     assert new in _left() and old not in _left() and list_conflicts() == []
+
+
+def test_a_tool_can_be_switched_off_for_everyone(page: Page, base_url: str) -> None:
+    panel = _open(page, base_url, "sidebar-group-layla", "openToolLocks", "#tool-locks")
+    panel.locator('[name="token"]').fill("wiki_search")
+    panel.get_by_role("button", name="Switch off for all").click()
+    row = panel.locator('[data-off="wiki_search"]')
+    expect(row).to_contain_text("Switched off · 1 tool")
+    assert _get(f"{base_url}/aspects/tool-locks")["off"] == ["wiki_search"]
+    row.locator(".mac-del").click()
+    expect(row).to_have_count(0)
+    assert _get(f"{base_url}/aspects/tool-locks")["off"] == []
+
+
+def test_a_plugin_dropped_in_is_picked_up_and_can_be_switched_off(page: Page, base_url: str, tmp_path) -> None:
+    import os
+    from pathlib import Path
+
+    (tmp_path / "shelf").mkdir()
+    (tmp_path / "shelf" / "plugin.yaml").write_text("name: Shelf <b>helper</b>\nversion: 1.2.0\n", encoding="utf-8")
+    cfg = Path(os.environ["LAYLA_DATA_DIR"]) / "runtime_config.json"
+    before = cfg.read_text(encoding="utf-8-sig") if cfg.exists() else "{}"
+    cfg.write_text(json.dumps({**json.loads(before), "plugins_dir": str(tmp_path)}), encoding="utf-8")
+    _ready(page, base_url)
+    page.locator("#sidebar-group-layla > summary").click()
+    page.locator('[data-action="openPlugins"]').click()
+    panel = page.locator("#plugins")
+    box = panel.locator('input[value="shelf"]')
+    for _ in range(40):  # the server re-reads its config file every few seconds
+        panel.get_by_role("button", name="Reload plugins").click()
+        page.wait_for_timeout(250)
+        if box.count():
+            break
+    expect(panel.locator(".mac-name")).to_have_text("Shelf <b>helper</b>")
+    with page.expect_response(lambda r: r.url.endswith("/plugins/shelf/enabled")) as switched:
+        box.uncheck()
+    assert switched.value.ok
+    expect(box).not_to_be_checked()
+    assert [p["enabled"] for p in _get(f"{base_url}/plugins")["plugins"]] == [False]
+    box.check()
+    expect(box).to_be_checked()

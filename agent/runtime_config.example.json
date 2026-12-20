@@ -509,6 +509,7 @@
   "tools_deny": [],
   "aspect_tool_locks": {},
   "aspects_disabled": [],
+  "plugins_disabled": [],
   "tool_groups": {},
   "tools_by_provider": {},
   "anti_drift_prompt_enabled": true,

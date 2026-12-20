@@ -54,15 +54,17 @@ def get_tool_locks():
     from services.tools.aspect_locks import expand_lock, lock_choices
 
     cfg = runtime_safety.load_config()
-    locks = cfg.get("aspect_tool_locks") or {}
-    return {"ok": True, "locks": locks, "tools": {t: len(expand_lock(t, TOOLS, cfg)) for t in locks},
+    locks, off = cfg.get("aspect_tool_locks") or {}, [str(t) for t in cfg.get("tools_deny") or []]
+    return {"ok": True, "locks": locks, "off": off, "tools": {t: len(expand_lock(t, TOOLS, cfg)) for t in (*locks, *off)},
             "choices": lock_choices(TOOLS, cfg),
             "aspects": [{"id": a, "name": load_aspect_profile(a).get("name") or a} for a in all_aspect_ids()]}
 
 
 @router.put("/aspects/tool-locks")
 def put_tool_locks(body: dict):
-    """Replace all locks: {"locks": {"generate_gcode": ["brigid"], "group:web": ["nyx", "eris"]}}."""
+    """Replace all locks: {"locks": {"generate_gcode": ["brigid"], "group:web": ["nyx", "eris"]}}.
+
+    ``off`` (optional) replaces the list of tools and groups nobody may use (``tools_deny``)."""
     import runtime_safety
     from layla.tools.registry import TOOLS
     from services.tools.aspect_locks import expand_lock
@@ -78,9 +80,17 @@ def put_tool_locks(body: dict):
         elif not ids or set(ids) - known:
             problems.append(f"{token}: unknown aspect {', '.join(sorted(set(ids) - known)) or '(none given)'}")
         locks[token] = ids
+    changes: dict = {"aspect_tool_locks": locks}
+    if "off" in body:
+        off = body["off"] if isinstance(body["off"], list) else [body["off"]]
+        # One already in the list may name a tool of a plugin that is not loaded now; only a new one has to exist.
+        had = set(cfg.get("tools_deny") or [])
+        problems += [f"{t}: no such tool or group" for t in off
+                     if not isinstance(t, str) or t.startswith("feature:") or (t not in had and not expand_lock(t, TOOLS, cfg))]
+        changes["tools_deny"] = off
     if problems:
         return JSONResponse({"ok": False, "error": "; ".join(problems)}, status_code=400)
-    runtime_safety.save_config_keys({"aspect_tool_locks": locks}, editable_only=False, clamp=False)
+    runtime_safety.save_config_keys(changes, editable_only=False, clamp=False)
     return {"ok": True, "locks": locks}
 
 
