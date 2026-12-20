@@ -8,7 +8,7 @@
 import { bus } from '../core/bus.js';
 import { appState } from '../core/state.js';
 import { api } from '../services/api.js';
-import { escapeHtml, showToast } from '../services/utils.js';
+import { escapeHtml, setAspectLabels, showToast } from '../services/utils.js';
 
 // ── Per-aspect color palette ─────────────────────────────────────────────────
 // Reconciled to the shipped design-system tokens (layla-rebuild.css --asp-*): these
@@ -140,6 +140,7 @@ export async function refreshCustomAspects() {
     BUILTIN_ASPECTS.forEach(a => ASPECTS.push(a));
     _moduleRows.forEach(a => ASPECTS.push(a));
     customs.forEach(a => ASPECTS.push(a));
+    _notifyRosterChanged();
     try { renderCustomAspectBar(); } catch (_) {}
   } catch (_) { /* seed roster still works */ }
   try {
@@ -162,6 +163,7 @@ export async function refreshCustomAspects() {
  * mutated, keeps every consumer honest instead of asking each caller to remember.
  */
 function _notifyRosterChanged() {
+  setAspectLabels(ASPECTS);
   try {
     if (typeof window !== 'undefined' && typeof window.refreshAspectPaletteCommands === 'function') {
       window.refreshAspectPaletteCommands();

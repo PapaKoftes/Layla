@@ -356,7 +356,7 @@ export function renderPromptTilesAndEmptyState() {
           'Layla is a multi-aspect AI agent with persistent memory. She grows with you.' +
         '</div>' +
         '<div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;font-size:0.68rem;color:var(--text-dim);line-height:1.45">' +
-          '<div><strong style="color:var(--asp-morrigan)">6 Voices</strong> — Switch between Morrigan (code), Nyx (research), Echo (empathy), Eris (creativity), Cassandra (critique), Lilith (safety) in the left panel.</div>' +
+          '<div><strong style="color:var(--asp-morrigan)">Aspects</strong> — Each one is an expert in its own field and says so when a question belongs to another. Switch between them in the left panel.</div>' +
           '<div><strong style="color:var(--asp-nyx)">Persistent Memory</strong> — She remembers conversations, learns from interactions, and improves over time. Browse in Library tab.</div>' +
           '<div><strong style="color:var(--asp-echo)">Deliberation</strong> — For complex questions, multiple aspects can debate and synthesize a response. Set mode in Settings.</div>' +
           '<div><strong style="color:var(--asp-eris)">Tools</strong> — File operations, code execution, web search, research missions. Enable in Settings &rarr; Permissions.</div>' +

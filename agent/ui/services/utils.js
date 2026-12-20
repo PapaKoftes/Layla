@@ -29,6 +29,33 @@ export function escapeHtml(s) {
 }
 
 // ── Text cleaning ────────────────────────────────────────────────────────────
+// Speaker labels are recognised for the aspects that are loaded, not for a fixed list: aspect.js calls
+// setAspectLabels() with the live roster, so an added or custom aspect's leaked label is removed too.
+let _labels;
+export function setAspectLabels(aspects) {
+  const quote = (x) => String(x).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  // A sigil must be a real symbol: a custom aspect using "-" or "·" would make every list item look like a label.
+  const isSigil = (x) => /^[\u2190-\u2bff\u{1f000}-\u{1faff}]\ufe0f?$/u.test(x || '');
+  const names = aspects.map((a) => quote(a.name)).join('|');
+  const sig = '(?:' + [...new Set(aspects.map((a) => a.sym).filter(isSigil))].map((x) => x.replace('\ufe0f', '')).join('|') + ')\ufe0f?';
+  const re = (body, flags) => new RegExp(body, flags);
+  _labels = {
+    nameOf: Object.fromEntries(aspects.map((a) => [String(a.id).toLowerCase(), String(a.name).toLowerCase()])),
+    sigil: re(sig),
+    name: re(String.raw`\b(Layla|${names})\b`, 'i'),
+    tag: re(String.raw`^[ \t]*<(b|strong|em|i|span|mark)\b[^>]*>[ \t]*(?:${sig}[ \t]*)?(?:Layla|${names})(?:[ \t]*${sig})?[ \t]*:?[ \t]*<\/\1>[ \t]*`, 'i'),
+    lead: re(String.raw`^[ \t]*(?:>[ \t]*)?(?:#{1,6}[ \t]*)?(?<em>[*_]{1,2})?[ \t]*(?<label>(?:Layla\b[ \t]*)?(?:${sig}[ \t]*)?(?:(?:Layla|${names})\b[ \t]*)?(?:${sig}[ \t]*)?)(?:\([^)\n]*\)[ \t]*|\[[^\]\n]{1,30}\][ \t]*)?(?<facet>[-–—,][ \t]*[^:\n]{1,30})?[ \t]*(?:\k<em>)?[ \t]*(?::[ \t]*(?:\k<em>[ \t]*)?|\n+)`, 'i'),
+    bareSigil: re(String.raw`^[ \t]*${sig}[ \t]+(?=\S)`),
+    mid: re(String.raw`\[[ \t]*(?:${names})(?:['’]s[ \t]+critique)?[ \t]*\][ \t]*:[ \t]*`, 'gi'),
+  };
+}
+setAspectLabels([
+  ['Morrigan', '⚔'], ['Nyx', '✦'], ['Echo', '◎'], ['Eris', '⚡'], ['Cassandra', '⌖'], ['Lilith', '⊛'],
+].map(([name, sym]) => ({ id: name.toLowerCase(), name, sym })));
+
+/** Text without the aspects' sigils (for speech). */
+export function stripSigils(t) { return String(t).replace(new RegExp(_labels.sigil.source, 'g'), ''); }
+
 export function cleanLaylaText(s, messageAspect) {
   if (typeof s !== 'string') return (s == null || s === undefined) ? '' : String(s);
   var t = s.replace(/\s*\[EARNED_TITLE:\s*[^\]]+\]\s*$/gi, '');
@@ -47,7 +74,7 @@ export function cleanLaylaText(s, messageAspect) {
   // content is JUST a bare aspect label (name + optional sigil + optional colon) — a legit "<b>Note</b>"
   // (content not an aspect label) is untouched. Removed outright since a tag-wrapped bare label is
   // unambiguously a self-label chip (no colon terminator to leave for the markdown loop below).
-  t = t.replace(/^[ \t]*<(b|strong|em|i|span|mark)\b[^>]*>[ \t]*(?:[⚔✦◎⚡⌖⊛]️?[ \t]*)?(?:Layla|Morrigan|Nyx|Echo|Eris|Cassandra|Lilith)(?:[ \t]*[⚔✦◎⚡⌖⊛]️?)?[ \t]*:?[ \t]*<\/\1>[ \t]*/i, '');
+  t = t.replace(_labels.tag, '');
   // Defense-in-depth for the "two tags, one broken" leak: strip a leading persona/speaker label
   // the backend may have missed (older stored replies, non-stream/reload path). Name-GATED —
   // "Layla", a Layla sigil, or an aspect name must be present — so a real markdown heading
@@ -63,14 +90,14 @@ export function cleanLaylaText(s, messageAspect) {
   // are SEPARATE groups AFTER it — mirroring the backend (core vs deco_after). Keeping them out of the
   // name-capture is what stops a leading list bullet "- Echo:" from swallowing the "- " as a facet and
   // classifying the bullet as a self-label (backend never did — its name-check reads the core only).
-  var lead = /^[ \t]*(?:>[ \t]*)?(?:#{1,6}[ \t]*)?(?<em>[*_]{1,2})?[ \t]*(?<label>(?:Layla\b[ \t]*)?(?:[⚔✦◎⚡⌖⊛]️?[ \t]*)?(?:(?:Layla|Morrigan|Nyx|Echo|Eris|Cassandra|Lilith)\b[ \t]*)?(?:[⚔✦◎⚡⌖⊛]️?[ \t]*)?)(?:\([^)\n]*\)[ \t]*|\[[^\]\n]{1,30}\][ \t]*)?(?<facet>[-–—,][ \t]*[^:\n]{1,30})?[ \t]*(?:\k<em>)?[ \t]*(?::[ \t]*(?:\k<em>[ \t]*)?|\n+)/i;
+  var lead = _labels.lead;
   // Active-aspect gate (parity with the backend): a BARE 'Name:'/'Name\n'/'## Name' whose aspect is
   // NOT active is a definition subject ('Echo: a repetition of sound'), not a self-label — keep it.
   // Decorated forms (sigil/*_/paren/bracket/dash/comma) are unambiguous, strip. Prefer the MESSAGE's
   // own aspect (reload / a per-aspect deliberation card) over the global session aspect — otherwise a
   // historical reply's own bare label leaks when the session switched to a different aspect.
   var _cur = String(messageAspect || (typeof window !== 'undefined' && window.currentAspect) || '').toLowerCase();
-  var _active = { layla: 1 }; if (_cur) _active[_cur] = 1;
+  var _active = { layla: 1 }; if (_cur) { _active[_cur] = 1; if (_labels.nameOf[_cur]) _active[_labels.nameOf[_cur]] = 1; }
   for (var _i = 0; _i < 2; _i++) {
     var m = t.match(lead);
     var _lbl = (m && m.groups && m.groups.label) || '';   // core name identity ONLY (no facet/bullet)
@@ -79,9 +106,9 @@ export function cleanLaylaText(s, messageAspect) {
     // lowercase facet ("Eris, discovered in 2005, is:") is a definitional clause the SUBJECT is the name,
     // not a self-label — keep the whole reply. Tested case-SENSITIVELY (separate literal, no /i flag).
     var _facetBad = _facet && !/^[-–—,][ \t]*[A-Z]/.test(_facet);
-    if (m && _lbl && !_facetBad && (/[⚔✦◎⚡⌖⊛]/.test(_lbl) || /\b(?:Layla|Morrigan|Nyx|Echo|Eris|Cassandra|Lilith)\b/i.test(_lbl))) {
-      var _decorated = /[*_()\[\]—–,]/.test(m[0]) || /[⚔✦◎⚡⌖⊛]/.test(m[0]);
-      var _nm = (_lbl.match(/\b(Layla|Morrigan|Nyx|Echo|Eris|Cassandra|Lilith)\b/i) || [])[1];
+    if (m && _lbl && !_facetBad && (_labels.sigil.test(_lbl) || _labels.name.test(_lbl))) {
+      var _decorated = /[*_()\[\]—–,]/.test(m[0]) || _labels.sigil.test(m[0]);
+      var _nm = (_lbl.match(_labels.name) || [])[1];
       if (!_decorated && _nm && !_active[_nm.toLowerCase()]) { break; }   // non-active bare name → keep
       var rest = t.slice(m[0].length).replace(/^\s+/, '');
       if (rest) { t = rest; continue; }
@@ -91,11 +118,11 @@ export function cleanLaylaText(s, messageAspect) {
   // A BARE leading sigil with no name/colon ("⚔ Fix it") is a decorated self-label the backend strips
   // (pat_dec Case 3); the name-gated lead regex needs a colon/newline terminator so it misses this,
   // which doubled the sigil inside a deliberation card whose header already prints the same glyph.
-  t = t.replace(/^[ \t]*[⚔✦◎⚡⌖⊛]️?[ \t]+(?=\S)/, '');
+  t = t.replace(_labels.bareSigil, '');
   // #11 (mirror of the backend): a MID-PROSE sigil-less debate label "[Nyx]:" / "[Nyx's critique]:"
   // (colon OUTSIDE the bracket) the council/tribunal synthesis can echo into its unified answer. The
   // required "]:" keeps a markdown link "[echo cancellation](url)" and a bare "[echo] technique" safe.
-  t = t.replace(/\[[ \t]*(?:Morrigan|Nyx|Echo|Eris|Cassandra|Lilith)(?:['’]s[ \t]+critique)?[ \t]*\][ \t]*:[ \t]*/gi, ' ');
+  t = t.replace(_labels.mid, ' ');
   return t.trim();
 }
 

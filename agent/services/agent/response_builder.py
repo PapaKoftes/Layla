@@ -4,6 +4,7 @@ Response text cleaning and formatting for the agent loop.
 Extracted from agent_loop.py — Phase 2 decomposition.
 These functions clean model output before it reaches the user.
 """
+import functools
 import json
 import logging
 import re
@@ -338,7 +339,7 @@ def truncate_at_next_user_turn(text: str) -> str:
             # EXAMPLE the user asked for ("Sure. You: Hi. Assistant: Hello!") — not the model role-playing
             # the next turn, so don't cut it. A LINE-START "User:" is the common next-turn hallucination.
             if not _line_start and re.search(
-                r"\b(?:Assistant|Bot|AI|Layla|Morrigan|Nyx|Echo|Eris|Cassandra|Lilith)\s*:",
+                r"\b(?:Assistant|Bot|AI|Layla|" + _aspect_names_alt() + r")\s*:",
                 t[mt.end():mt.end() + 200], re.IGNORECASE,
             ):
                 continue
@@ -360,7 +361,7 @@ def truncate_at_next_user_turn(text: str) -> str:
 _STREAM_MARKER_RE = re.compile(
     r"\[(?:EARNED_TITLE|TOOL|REFUSED|INQUIRY|MERGE|THINK|PLAN|STEP|ANSWER|CONCLUSION|"
     r"ASPECT|NOTE|SYSTEM|CONTEXT|Active aspect|"
-    r"[^\]]*\b(?:MORRIGAN|NYX|ECHO|ERIS|CASSANDRA|LILITH))\b[^\]]*\]",
+    r"[^\]]*\b(?:ASPECT_NAMES))\b[^\]]*\]",
     re.IGNORECASE,
 )
 # Generic bracketed ALL-CAPS scaffold catch-all — parity with the done-frame strip (see the
@@ -392,6 +393,21 @@ def _aspect_names_base() -> tuple[str, ...]:
         names = []
     out = ["Layla"] + [n for n in (names or list(_ASPECT_NAMES_FLOOR)) if n != "Layla"]
     return tuple(dict.fromkeys(out))
+
+
+def _aspect_names_alt() -> str:
+    """The loaded aspects' names as a regex alternation, without "Layla"."""
+    return "|".join(re.escape(n) for n in _aspect_names_base() if n != "Layla")
+
+
+@functools.lru_cache(maxsize=8)
+def _with_aspect_names(pattern: re.Pattern, names: str) -> re.Pattern:
+    """A module-level pattern with its ASPECT_NAMES placeholder filled in, recompiled only when the aspects change."""
+    return re.compile(pattern.pattern.replace("ASPECT_NAMES", names), pattern.flags)
+
+
+def stream_marker_re() -> re.Pattern:
+    return _with_aspect_names(_STREAM_MARKER_RE, _aspect_names_alt())
 
 
 def _aspect_sigils() -> str:
@@ -619,7 +635,7 @@ def stream_safe_prefix(raw: str, already_emitted: int) -> tuple[str, int]:
     # leading "\n" defeated them and the doubled "Morrigan:" tag streamed live for the whole generation.
     # The done frame already strips first; measuring already_emitted against the same lstripped string
     # every call keeps the emit counter consistent (leading whitespace is at position 0 and constant).
-    clean = _strip_reasoning_traces(_STREAM_ALLCAPS_MARKER_RE.sub("", _STREAM_MARKER_RE.sub("", raw[:safe_end]))).lstrip()
+    clean = _strip_reasoning_traces(_STREAM_ALLCAPS_MARKER_RE.sub("", stream_marker_re().sub("", raw[:safe_end]))).lstrip()
     # A leading speaker label ("Morrigan:", "⚔ Morrigan", "**Nyx:**", "## Morrigan\n") must never
     # flash live. Strip it on EVERY call so `clean` is the SAME (stripped) string across the whole
     # stream — `already_emitted` is measured against it, so stripping only at emitted==0 mangled the
@@ -1006,10 +1022,10 @@ _SYSTEM_PROMPT_BLEED_RE = re.compile(
     r"|stated preferences on file"
     r"|how well you know them, not what you can do"
     # ── per-aspect "Reply as … only" anchor ──
-    r"|Reply as (?:her|him|them|only|Morrigan|Nyx|Echo|Eris|Cassandra|Lilith|Layla)\b[^.\n]*\bonly\b"
+    r"|Reply as (?:her|him|them|only|ASPECT_NAMES|Layla)\b[^.\n]*\bonly\b"
     # ── aspect persona recital: tightened to the "You are Echo —" DASH template so creative writing
     #    that says "You are Nyx, daughter of Chaos" (comma) is NOT truncated ──
-    r"|You are (?:Morrigan|Nyx|Echo|Eris|Cassandra|Lilith)\s*[–—-]"
+    r"|You are (?:ASPECT_NAMES)\s*[–—-]"
     r"|#{1,4}[ \t]*(?-i:REFERENCE)\b"
     # ── situational hardware directive (hardware_detect.hardware_hint) — a weak model parrots the
     #    injected "[Hardware: … | tier: potato] Running on constrained hardware…" tail verbatim.
@@ -1026,7 +1042,7 @@ def _strip_system_prompt_bleed(t: str) -> str:
     anchor to the end, preserving the real answer that precedes it."""
     if not t:
         return t
-    m = _SYSTEM_PROMPT_BLEED_RE.search(t)
+    m = _with_aspect_names(_SYSTEM_PROMPT_BLEED_RE, _aspect_names_alt()).search(t)
     if m:
         return t[: m.start()].rstrip(" \t\n-–—*`#>").rstrip()
     return t
@@ -1131,7 +1147,7 @@ def strip_junk_from_reply(text: str, aspect_names: tuple[str, ...] = (), active_
     # "[echo cancellation](url)" and a mid-prose "[echo] technique" are NEVER matched — the old
     # unanchored, name-as-substring regex destroyed those (link text stripped, raw URL stranded).
     t = re.sub(
-        r"^\[[ \t]*(?:" + _sigcls + r"[ \t]*)?(?:LAYLA|ASSISTANT|MORRIGAN|NYX|ECHO|ERIS|CASSANDRA|LILITH)[ \t]*(?:" + _sigcls + r")?[ \t]*\](?!\()\s*:?\s*",
+        r"^\[[ \t]*(?:" + _sigcls + r"[ \t]*)?(?:LAYLA|ASSISTANT|" + _aspect_names_alt() + r")[ \t]*(?:" + _sigcls + r")?[ \t]*\](?!\()\s*:?\s*",
         " ", t, flags=re.IGNORECASE,
     ).strip()
     # MID-PROSE sigil-less aspect label with the colon OUTSIDE the bracket: "[Nyx]: …" / "[Nyx's
@@ -1141,7 +1157,7 @@ def strip_junk_from_reply(text: str, aspect_names: tuple[str, ...] = (), active_
     # The REQUIRED "]:" (colon immediately after the bracket) is what keeps a markdown link
     # "[echo cancellation](url)" and a bare "[echo] technique" (no colon) safe.
     t = re.sub(
-        r"\[[ \t]*(?:MORRIGAN|NYX|ECHO|ERIS|CASSANDRA|LILITH)(?:['’]s[ \t]+critique)?[ \t]*\][ \t]*:[ \t]*",
+        r"\[[ \t]*(?:" + _aspect_names_alt() + r")(?:['’]s[ \t]+critique)?[ \t]*\][ \t]*:[ \t]*",
         " ", t, flags=re.IGNORECASE,
     ).strip()
     # Generic control-marker catch-all: small models INVENT bracketed ALL-CAPS scaffold tags
@@ -1162,7 +1178,7 @@ def strip_junk_from_reply(text: str, aspect_names: tuple[str, ...] = (), active_
     # name (and echoes the user) as a fake new turn — "…journey begin. Layla. Hello." Strip a
     # dangling "<Name>." (+ optional echoed greeting) that follows sentence-ending punctuation.
     t = re.sub(
-        r"(?<=[.!?])\s+(?:Layla|Morrigan|Nyx|Echo|Eris|Cassandra|Lilith)\s*[.:]?\s*"
+        r"(?<=[.!?])\s+(?:Layla|" + _aspect_names_alt() + r")\s*[.:]?\s*"
         r"(?:hi|hey|hello|sup|yo)?\s*[.!?]?\s*$",
         "", t, flags=re.IGNORECASE,
     ).strip()
