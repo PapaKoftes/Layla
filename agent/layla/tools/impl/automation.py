@@ -51,13 +51,13 @@ def _get_scheduler():
 def _not_schedulable(tool_name: str) -> str:
     """Why a tool may not be scheduled, or "". The job calls the tool directly, with nobody there to approve it."""
     import runtime_safety
-    from services.tools.aspect_locks import expand_lock
+    from services.tools.tool_policy import denied_tools
 
     meta = TOOLS[tool_name]
     if meta.get("require_approval") or meta.get("dangerous") or tool_name in runtime_safety.DANGEROUS_TOOLS:
         return f"{tool_name} needs approval each time it runs, so it cannot be scheduled."
     cfg = runtime_safety.load_config()
-    if any(tool_name in expand_lock(str(t).strip(), TOOLS, cfg) for t in cfg.get("tools_deny") or []):
+    if tool_name in denied_tools(cfg, TOOLS):
         return f"{tool_name} is turned off in tools_deny."
     return ""
 

@@ -282,6 +282,35 @@ def _apply_custom_groups(cfg: dict[str, Any], merged: dict[str, frozenset[str]])
     return out
 
 
+def denied_tools(cfg: dict[str, Any], tools_dict: dict[str, Any]) -> set[str]:
+    """Tools switched off for everyone: ``tools_deny``, plus the active provider's ``tools_deny``."""
+    tokens = cfg.get("tools_deny")
+    tokens = list(tokens) if isinstance(tokens, list) else []
+    policy = _provider_policy(cfg).get("tools_deny")
+    tokens += policy if isinstance(policy, list) else []
+    if not tokens:
+        return set()
+    names = set(tools_dict)
+    merged = _apply_custom_groups(cfg, _build_default_merged_groups(names, tools_dict))
+    return _expand_allow_deny_tokens(tokens, names, tools_dict, merged, for_deny=True)
+
+
+def _provider_policy(cfg: dict[str, Any]) -> dict[str, Any]:
+    """The ``tools_by_provider`` entry for the model in use, or {}."""
+    by_provider = cfg.get("tools_by_provider")
+    if not isinstance(by_provider, dict):
+        return {}
+    model_hint = str(cfg.get("chat_model") or cfg.get("remote_model_name") or "").lower()
+    be = str(cfg.get("inference_backend") or "").lower()
+    for prov_key, pol in by_provider.items():
+        if not isinstance(prov_key, str) or not isinstance(pol, dict):
+            continue
+        pk = prov_key.lower()
+        if pk in model_hint or (model_hint and model_hint in pk) or pk == be or pk in be:
+            return pol
+    return {}
+
+
 def resolve_effective_tools_for_route(
     cfg: dict[str, Any],
     route: Any,
@@ -308,41 +337,12 @@ def resolve_effective_tools_for_route(
     if isinstance(allow, list) and allow:
         effective |= _expand_allow_deny_tokens(allow, all_names, tools_dict, merged, for_deny=False)
 
-    _deny_all, denied = False, set()
-    deny = cfg.get("tools_deny")
-    if isinstance(deny, list) and deny:
-        if any(isinstance(d, str) and d.strip() == "*" for d in deny):
-            effective.clear()
-            _deny_all = True
-        else:
-            denied |= _expand_allow_deny_tokens(deny, all_names, tools_dict, merged, for_deny=True)
-            effective -= denied
+    denied = denied_tools(cfg, tools_dict)
+    effective -= denied
 
-    # Provider narrowing
-    tools_by_provider = cfg.get("tools_by_provider")
-    if isinstance(tools_by_provider, dict) and tools_by_provider:
-        model_hint = str(cfg.get("chat_model") or cfg.get("remote_model_name") or "").lower()
-        be = str(cfg.get("inference_backend") or "").lower()
-        for prov_key, pol in tools_by_provider.items():
-            if not isinstance(prov_key, str) or not isinstance(pol, dict):
-                continue
-            pk = prov_key.lower()
-            matched = pk in model_hint or (model_hint and model_hint in pk) or pk == be or pk in be
-            if not matched:
-                continue
-            p_allow = pol.get("tools_allow")
-            p_deny = pol.get("tools_deny")
-            if isinstance(p_allow, list) and p_allow:
-                allowed = _expand_allow_deny_tokens(p_allow, all_names, tools_dict, merged, for_deny=False)
-                effective &= allowed | {"reason"}
-            if isinstance(p_deny, list) and p_deny:
-                if any(isinstance(d, str) and d.strip() == "*" for d in p_deny):
-                    effective.clear()
-                    _deny_all = True
-                else:
-                    denied |= _expand_allow_deny_tokens(p_deny, all_names, tools_dict, merged, for_deny=True)
-                    effective -= denied
-            break
+    p_allow = _provider_policy(cfg).get("tools_allow")
+    if isinstance(p_allow, list) and p_allow:
+        effective &= _expand_allow_deny_tokens(p_allow, all_names, tools_dict, merged, for_deny=False) | {"reason"}
 
     # Intent filter: use route.intent_categories as a hint, unless explicitly skipped.
     if skip_intent_filter:
@@ -368,7 +368,7 @@ def resolve_effective_tools_for_route(
     if effective and not (effective & SAFETY.intersection(all_names)):
         effective |= {n for n in SAFETY if n in all_names}
 
-    if not effective and not _deny_all:
+    if not effective:
         effective = {n for n in intent_names if n in all_names or n == "reason"}
     effective -= denied
 

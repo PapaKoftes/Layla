@@ -134,6 +134,71 @@ def test_a_lock_that_would_do_nothing_or_lock_everyone_out_is_rejected(client, l
     assert client.get("/aspects/tool-locks").json()["locks"] == {}
 
 
+@pytest.mark.parametrize("goal", ["Use read_file to open stats.py and tell me what it does", "fix the failing tests",
+                                  "what does the error in main.py mean"])
+def test_a_switched_off_tool_is_never_offered_again(monkeypatch, goal):
+    """Live: routing added the basic tools back after the policy had removed them, and the file was read."""
+    assert "read_file" in _offered(monkeypatch, "morrigan", goal), "PROBE BROKEN: never offered"
+    got = _offered(monkeypatch, "morrigan", goal, tools_deny=["read_file"])
+    assert got and "read_file" not in got
+    off = _offered(monkeypatch, "morrigan", goal, remote_model_name="qwen4",
+                   tools_by_provider={"qwen4": {"tools_deny": ["read_file"]}})
+    assert "read_file" not in off
+
+
+def test_everything_can_be_switched_off(monkeypatch):
+    assert _offered(monkeypatch, "morrigan", "fix the failing tests", tools_deny=["*"]) <= {"reason"}
+
+
+@pytest.mark.parametrize("cfg, reason, says", [
+    ({"tools_deny": ["list_dir"]}, "tool_off", "switched off"),
+    ({"aspect_tool_locks": {"list_dir": ["nyx"]}}, "aspect_locked", "reserved for nyx")])
+def test_naming_a_tool_she_may_not_use_gets_the_reason(monkeypatch, tmp_path, cfg, reason, says):
+    """Live: the tool was silently left out of the offer and the reply was "Ready. What do you need?"."""
+    import agent_loop
+    from services.agent.turn import tool_result_fallback
+
+    base = runtime_safety.load_config()
+    monkeypatch.setattr(runtime_safety, "load_config", lambda: {**base, **cfg, "sandbox_root": str(tmp_path)})
+    prompts = []
+
+    def model(prompt, *a, stream=False, **k):
+        prompts.append(str(prompt))
+        out = '{"action": "reason", "objective_complete": true}'
+        return iter([out]) if stream else {"choices": [{"message": {"content": out}, "text": out}]}
+
+    monkeypatch.setattr("services.llm.llm_gateway.run_completion", model)
+    monkeypatch.setattr(agent_loop, "run_completion", model)
+    monkeypatch.setattr(agent_loop, "system_overloaded", lambda: False)
+    monkeypatch.setattr(agent_loop, "_save_outcome_memory", lambda *a, **k: None)
+    out = agent_loop.autonomous_run("Use list_dir to list this folder", aspect_id="morrigan", allow_write=False,
+                                    allow_run=False, workspace_root=str(tmp_path), conversation_id="named-refusal")
+    refused = [s["result"] for s in out["steps"] if s.get("action") == "list_dir"]
+    assert [r["reason"] for r in refused] == [reason], out["steps"]
+    assert says in tool_result_fallback(out["steps"]) and any(says in p for p in prompts)
+
+
+@pytest.mark.parametrize("message, hit", [("Use `list_dir` here", "list_dir"), ("run list_dir", "list_dir"),
+                                          ("don't use list_dir", None), ("what is list_dir?", None),
+                                          ("use read_file", None), ("use no_such_tool", None)])
+def test_only_a_request_for_a_refused_tool_counts(message, hit):
+    from services.tools.aspect_locks import refused_tool_asked_for
+
+    cfg = {"tools_deny": ["list_dir"]}
+    assert refused_tool_asked_for(message, {"aspect": "nyx", "steps": []}, cfg) == hit
+    assert refused_tool_asked_for(message, {"aspect": "nyx", "steps": [{"action": "list_dir"}]}, cfg) is None
+
+
+def test_a_switched_off_tool_is_not_exposed_over_mcp_or_scheduled(monkeypatch):
+    from layla.tools.impl.automation import _not_schedulable
+    from services.infrastructure.mcp_server import exposed_tool_names
+
+    name, base = exposed_tool_names()[0], runtime_safety.load_config()
+    assert _not_schedulable(name) == "", "PROBE BROKEN"
+    monkeypatch.setattr(runtime_safety, "load_config", lambda: {**base, "tools_deny": [name]})
+    assert name not in exposed_tool_names() and "turned off" in _not_schedulable(name)
+
+
 def test_a_tool_that_is_switched_off_stays_off():
     from services.tools.tool_policy import resolve_effective_tools_for_route as allowed
 

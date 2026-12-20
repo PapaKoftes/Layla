@@ -22,7 +22,7 @@ VERIFY_TOOLS = frozenset({
 
 # Tool output reasons that skip validation
 SKIP_TOOL_OUTPUT_VALIDATION = frozenset({
-    "approval_required", "tool_policy_denied", "tool_loop_detected",
+    "approval_required", "tool_policy_denied", "aspect_locked", "tool_off", "tool_loop_detected",
 })
 
 

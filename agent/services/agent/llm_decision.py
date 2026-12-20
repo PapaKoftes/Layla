@@ -42,7 +42,8 @@ def get_tools_for_goal(
     tools_registry: dict,
     valid_tools_all: frozenset,
 ) -> frozenset:
-    """Tool names for this turn, minus those locked to other aspects (also when routing failed and all are offered)."""
+    """Tool names for this turn, minus those switched off or locked to other aspects (also when routing failed and all
+    are offered). Subtracted last: the steps before it add the basic tools back."""
     import runtime_safety
     from services.tools.aspect_locks import locked_tools
 
@@ -317,6 +318,11 @@ def llm_decision(
     import runtime_safety
     from decision_schema import parse_decision as _parse_decision
     from services.llm.llm_gateway import run_completion
+    from services.tools.aspect_locks import refused_tool_asked_for
+
+    _refused = refused_tool_asked_for(state.get("original_goal") or goal, state, runtime_safety.load_config())
+    if _refused:  # the guard records why, and the next decision sees it
+        return {"action": "tool", "tool": _refused, "args": {}, "objective_complete": False}
 
     steps_text = format_steps_fn(state.get("steps") or [])
     objective = (state.get("objective") or goal).strip()

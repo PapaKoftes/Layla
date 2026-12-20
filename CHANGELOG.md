@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Models the bundled llama-cpp-python cannot load (Qwen4) run in a separate engine. Before, you had to start it by hand, the right way (CUDA DLLs, grammar on, thinking off), before Layla. With `model_server_enabled`, Layla starts it at startup, shows it in `/health` (starting / ready, or exited with the log tail), and stops it on shutdown. On Windows it also stops when the Layla window is closed, so it never keeps holding 15 GB of VRAM. A message sent while the model loads waits instead of failing, and an engine already running on the port is reused, not started twice. The server address, model name and context size come from the same settings, so they can't disagree with what's running. See docs/RUNBOOKS.md. Measured with Qwen4 on an RTX 5060 Ti: about 3× faster turns than llama-server, the same answers.
 
 ### Fixed — tools found broken by calling all 207 of them
+- **A tool switched off for everyone is really off.** `read_file`, `list_dir` and the other basic tools came back when Layla picked the tools for a request. Switched-off tools are also no longer exposed over MCP.
+- **Asking for a tool that is off or reserved gets the reason**, instead of "Ready. What do you need?".
 - **Follow-up questions keep their expert.** 'And which of them is faster?' was routed without the message before it and could jump to another aspect.
 - **A question inside one field is no longer debated.** It took five model calls and 9 s; now the expert answers alone, and debates stay for questions that are contested.
 - **Choosing an approach for hard tasks had no effect**: whatever the model picked, 'reasoning first' was used. The choice now counts and takes one model call instead of two.

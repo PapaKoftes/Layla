@@ -58,9 +58,13 @@ def tool_result_fallback(steps: list | None) -> str:
     generic standby. Only results that render unambiguously are used; otherwise "" (caller's standby).
     """
     for s in reversed(steps or []):
-        if not isinstance(s, dict) or s.get("action") != "list_dir":
+        if not isinstance(s, dict):
             continue
         r = s.get("result") if isinstance(s.get("result"), dict) else {}
+        if r.get("reason") in ("aspect_locked", "tool_off"):
+            return str(r.get("message") or "")
+        if s.get("action") != "list_dir":
+            continue
         entries = r.get("entries")
         if not r.get("ok") or not isinstance(entries, list):
             continue

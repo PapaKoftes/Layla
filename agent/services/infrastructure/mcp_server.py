@@ -103,9 +103,12 @@ def exposed_tool_names() -> list[str]:
     except Exception as e:
         logger.warning("mcp_server: tool registry unavailable: %s", e)
         return []
+    import runtime_safety
+    from services.tools.tool_policy import denied_tools
+
     dangerous, write_tools, exec_tools = _danger_sets()
     out: list[str] = []
-    for name in sorted(SAFE_MCP_TOOLS):
+    for name in sorted(SAFE_MCP_TOOLS - denied_tools(runtime_safety.load_config(), TOOLS)):
         entry = TOOLS.get(name)
         if not isinstance(entry, dict) or not entry.get("fn"):
             continue

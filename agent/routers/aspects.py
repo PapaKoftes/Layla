@@ -91,7 +91,7 @@ def put_tool_locks(body: dict):
     if problems:
         return JSONResponse({"ok": False, "error": "; ".join(problems)}, status_code=400)
     runtime_safety.save_config_keys(changes, editable_only=False, clamp=False)
-    return {"ok": True, "locks": locks}
+    return {"ok": True, "locks": locks, "off": changes.get("tools_deny", cfg.get("tools_deny") or [])}
 
 
 @router.get("/aspects/{aspect_id}")
