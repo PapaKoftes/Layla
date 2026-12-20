@@ -97,6 +97,8 @@ Client
 
 **Optional tool-policy & hygiene layer**: `services/tool_policy.py` (`tools_profile`, `tools_allow`/`tools_deny`, `group:*`, `tools_by_provider`) + intent filter + pre-exec guard in `agent_loop`; `services/tool_loop_detection.py` (`push_and_evaluate(..., reasoning_mode=)`, `exact_call_key`); `services/tool_output_validator.py` (post-tool dict hygiene); per-run exact duplicate tool invocation suppression in `agent_loop`; `services/shell_sessions.py` (`shell_session_start` / `shell_session_manage`); `services/http_response_cache.py`; `services/markdown_skills.py` + repo `skills/`; `inference_fallback_urls` + non-stream retries in `inference_router.py`; `browser_persistent_profiles` in `services/browser.py`.
 
+**Aspect switch**: `orchestrator._load_aspects()` returns only the aspects that are on (`aspects_disabled`, `GET /aspects`, `PUT /aspects/{id}/enabled`), so routing, councils, the API and the UI follow at once. `load_every_aspect()` is for screens that also show the ones that are off.
+
 **Aspect locks**: `services/tools/aspect_locks.py` (`aspect_tool_locks`, `GET`/`PUT /aspects/tool-locks`) removes tools reserved for other aspects from the offered set and refuses them at the guard, in a batch and as the target of `schedule_task`. `schedule_task` itself refuses any tool that needs approval, because a job runs with nobody there to approve it.
 
 **agent_loop.autonomous_run():**

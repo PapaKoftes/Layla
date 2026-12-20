@@ -51,6 +51,9 @@ export const BUILTIN_ASPECT_IDS = Object.freeze(BUILTIN_ASPECTS.map(a => a.id));
 // a seventh aspect, or one dropped in later. They come from /character/aspects at runtime and sit between
 // the seed and the custom aspects, so adding an aspect needs no frontend edit.
 const _moduleRows = [];
+// Built-ins the operator switched off (/aspects): the backend leaves them out of its roster.
+let _off = new Set();
+const _seedRows = () => BUILTIN_ASPECTS.filter(a => !_off.has(a.id));
 const _moduleIds = () => _moduleRows.map(a => a.id);
 const _CUSTOM_ID_RE = /^[a-z][a-z0-9_]{1,31}$/;
 
@@ -61,12 +64,20 @@ export function isBuiltinAspect(id) {
 
 /** Rows the static sidebar does not have buttons for: module aspects, then custom aspects. */
 export function customAspects() {
-  return ASPECTS.slice(BUILTIN_ASPECTS.length);
+  return ASPECTS.filter(a => a.module || a.custom);
 }
 
 /** Merge built-in aspects from a `/character/aspects` payload ({id: profile}) that the seed lacks. */
 export function mergeModuleAspects(profiles) {
   const seed = new Set(BUILTIN_ASPECT_IDS);
+  const sent = Object.keys((profiles && typeof profiles === 'object') ? profiles : {}).filter(k => profiles[k] && profiles[k].aspect_id);
+  if (sent.length) {
+    _off = new Set(BUILTIN_ASPECT_IDS.filter(id => sent.indexOf(id) < 0));
+    BUILTIN_ASPECT_IDS.forEach((id) => {
+      const row = typeof document !== 'undefined' && document.getElementById && document.getElementById('aspect-opt-' + id);
+      if (row && row.style) row.style.display = _off.has(id) ? 'none' : '';
+    });
+  }
   _moduleRows.length = 0;
   Object.keys((profiles && typeof profiles === 'object') ? profiles : {}).forEach((key) => {
     const p = profiles[key];
@@ -101,7 +112,7 @@ export function mergeCustomAspects(list) {
   const seen = new Set(BUILTIN_ASPECT_IDS.concat(_moduleIds()));
   const rows = [];
   (Array.isArray(list) ? list : []).forEach((c) => {
-    if (!c || typeof c !== 'object') return;
+    if (!c || typeof c !== 'object' || c.enabled === false) return;
     const id = String(c.id == null ? '' : c.id).trim().toLowerCase();
     if (!_CUSTOM_ID_RE.test(id) || seen.has(id)) return;   // invalid, or would shadow a built-in
     seen.add(id);
@@ -120,7 +131,7 @@ export function mergeCustomAspects(list) {
   });
   // Rebuild in place: importers (input.js, main.js, window.ASPECTS) hold this exact array.
   ASPECTS.length = 0;
-  BUILTIN_ASPECTS.forEach(a => ASPECTS.push(a));
+  _seedRows().forEach(a => ASPECTS.push(a));
   _moduleRows.forEach(a => ASPECTS.push(a));
   rows.forEach(r => ASPECTS.push(r));
   try { renderCustomAspectBar(); } catch (_) {}
@@ -137,7 +148,7 @@ export async function refreshCustomAspects() {
     // custom-aspects fetch below fails.
     const customs = ASPECTS.filter(a => a && a.custom);
     ASPECTS.length = 0;
-    BUILTIN_ASPECTS.forEach(a => ASPECTS.push(a));
+    _seedRows().forEach(a => ASPECTS.push(a));
     _moduleRows.forEach(a => ASPECTS.push(a));
     customs.forEach(a => ASPECTS.push(a));
     _notifyRosterChanged();
@@ -148,6 +159,8 @@ export async function refreshCustomAspects() {
     const d = await r.json();
     const merged = mergeCustomAspects((d && d.custom) || []);
     _notifyRosterChanged();
+    const now = appState.get('aspect.current');
+    if (ASPECTS.length && !ASPECTS.some(a => a.id === now)) setAspect(ASPECTS[0].id, true);   // hers was switched off
     return merged;
   } catch (_) {
     return [];

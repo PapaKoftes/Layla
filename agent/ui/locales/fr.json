@@ -53,6 +53,7 @@
     "manual": "Votre façon de travailler",
     "tool_locks": "Outils réservés",
     "goals": "Objectifs",
+    "aspect_switch": "Activer / désactiver les aspects",
     "background_tasks": "Tâches en arrière-plan",
     "knowledge_base": "Base de connaissances",
     "knowledge_graph": "Graphe de connaissances",

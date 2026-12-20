@@ -13,6 +13,37 @@ import orchestrator
 router = APIRouter(tags=["aspects"])
 
 
+def _everyone() -> list[dict]:
+    off = orchestrator.disabled_aspects()
+    return [{"id": a["id"], "name": a.get("name") or a["id"], "role": a.get("role") or "", "custom": bool(a.get("custom")),
+             "enabled": str(a["id"]).lower() not in off} for a in orchestrator.load_every_aspect() if a.get("id")]
+
+
+@router.get("/aspects")
+def list_aspects():
+    """Every aspect, including the ones switched off."""
+    return {"ok": True, "aspects": _everyone()}
+
+
+@router.put("/aspects/{aspect_id}/enabled")
+def set_aspect_enabled(aspect_id: str, body: dict):
+    """Switch an aspect on or off, effective from the next turn: {"enabled": false}."""
+    import runtime_safety
+
+    aid, on, rows = aspect_id.strip().lower(), body.get("enabled"), _everyone()
+    if not isinstance(on, bool):
+        return JSONResponse({"ok": False, "error": "enabled must be true or false"}, status_code=400)
+    if aid not in {str(r["id"]).lower() for r in rows}:
+        return JSONResponse({"ok": False, "error": f"unknown aspect: {aid}"}, status_code=404)
+    off = {str(r["id"]).lower() for r in rows if not r["enabled"]}
+    off = off - {aid} if on else off | {aid}
+    if len(off) == len(rows):
+        return JSONResponse({"ok": False, "error": "one aspect has to stay on"}, status_code=409)
+    runtime_safety.save_config_keys({"aspects_disabled": sorted(off)}, editable_only=False, clamp=False)
+    orchestrator.invalidate_aspects_cache()
+    return {"ok": True, "aspects": _everyone()}
+
+
 # Declared before /aspects/{aspect_id}, which would otherwise take "tool-locks" for an aspect.
 @router.get("/aspects/tool-locks")
 def get_tool_locks():
@@ -34,13 +65,12 @@ def put_tool_locks(body: dict):
     """Replace all locks: {"locks": {"generate_gcode": ["brigid"], "group:web": ["nyx", "eris"]}}."""
     import runtime_safety
     from layla.tools.registry import TOOLS
-    from services.personality.character_creator import all_aspect_ids
     from services.tools.aspect_locks import expand_lock
 
     raw = body.get("locks")
     if not isinstance(raw, dict):
         return JSONResponse({"ok": False, "error": "locks must be an object"}, status_code=400)
-    cfg, known, locks, problems = runtime_safety.load_config(), set(all_aspect_ids()), {}, []
+    cfg, known, locks, problems = runtime_safety.load_config(), {str(r["id"]).lower() for r in _everyone()}, {}, []
     for token, owners in raw.items():
         ids = [str(a).strip().lower() for a in (owners if isinstance(owners, list) else [owners]) if str(a).strip()]
         if not expand_lock(token, TOOLS, cfg):

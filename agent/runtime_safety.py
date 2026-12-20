@@ -733,6 +733,8 @@ def load_config() -> dict:
             "tools_deny": [],
             # Tools only certain aspects may use: {"generate_gcode": ["brigid"]}. See services/tools/aspect_locks.py.
             "aspect_tool_locks": {},
+            # Ids of aspects that are switched off. They keep their memories and come back when removed from here.
+            "aspects_disabled": [],
             "tool_groups": {},
             "tools_by_provider": {},
             "tool_loop_detection_enabled": True,

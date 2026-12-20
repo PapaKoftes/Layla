@@ -53,6 +53,7 @@
     "manual": "Как вы работаете",
     "tool_locks": "Закреплённые инструменты",
     "goals": "Цели",
+    "aspect_switch": "Аспекты вкл / выкл",
     "background_tasks": "Background tasks",
     "knowledge_base": "Knowledge base",
     "knowledge_graph": "Knowledge graph",

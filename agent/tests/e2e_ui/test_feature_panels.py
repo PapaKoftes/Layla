@@ -28,7 +28,7 @@ def _open(page: Page, base_url: str, group: str, action: str, panel: str):
     expect(page.locator("#msg-input")).to_be_visible(timeout=45000)
     page.locator(f"#{group} > summary").click()
     page.locator(f'#{group} [data-action="{action}"]').click()
-    expect(page.locator(f"{panel} form")).to_be_visible(timeout=15000)
+    expect(page.locator(f"{panel} .mac-item").first).to_be_visible(timeout=15000)
     return page.locator(panel)
 
 
@@ -122,3 +122,18 @@ def test_the_page_is_never_wider_than_the_window(page: Page, base_url: str, widt
     assert page.evaluate("document.documentElement.scrollWidth") <= width
     box = page.locator('.topbar [data-action="toggleRightPanel"]').bounding_box()
     assert box and box["x"] + box["width"] <= width
+
+
+def test_an_aspect_can_be_switched_off_and_on_without_a_reload(page: Page, base_url: str) -> None:
+    panel = _open(page, base_url, "sidebar-group-layla", "openAspectSwitch", "#aspect-switch")
+    boxes = {a: panel.locator(f'input[value="{a}"]') for a in ("morrigan", "brigid")}
+    for box in boxes.values():
+        box.uncheck()
+    expect(page.locator("#btn-morrigan")).to_be_hidden()
+    expect(page.locator("#btn-brigid")).to_have_count(0)
+    expect(page.locator("#sidebar-voices-active")).not_to_contain_text("Morrigan")
+    assert {a["id"] for a in _get(f"{base_url}/aspects")["aspects"] if not a["enabled"]} == {"morrigan", "brigid"}
+    for box in boxes.values():
+        box.check()
+    expect(page.locator("#btn-brigid")).to_have_count(1)
+    expect(page.locator("#aspect-opt-morrigan")).not_to_have_attribute("style", "display: none;")

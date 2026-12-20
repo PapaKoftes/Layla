@@ -183,11 +183,13 @@ def all_earnable_titles():
 
 @router.get("/custom-aspects")
 def list_custom():
-    """List user-created custom aspects, plus the built-in ids they can inherit from."""
+    """List user-created custom aspects (``enabled`` is false for one switched off), plus the built-in ids they can inherit from."""
+    import orchestrator
     from services.personality.aspect_knowledge import status
     from services.personality.character_creator import ALL_ASPECTS
     from services.personality.custom_aspects import list_custom_aspects
-    return {"ok": True, "custom": [{**c, "knowledge": status(c["id"])} for c in list_custom_aspects()],
+    off = orchestrator.disabled_aspects()
+    return {"ok": True, "custom": [{**c, "knowledge": status(c["id"]), "enabled": c["id"] not in off} for c in list_custom_aspects()],
             "base_aspects": list(ALL_ASPECTS)}
 
 

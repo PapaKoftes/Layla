@@ -53,6 +53,7 @@
     "manual": "작업 방식",
     "tool_locks": "전용 도구",
     "goals": "목표",
+    "aspect_switch": "애스펙트 켜기 / 끄기",
     "background_tasks": "Background tasks",
     "knowledge_base": "Knowledge base",
     "knowledge_graph": "Knowledge graph",

@@ -53,6 +53,7 @@
     "manual": "How you work",
     "tool_locks": "Reserved tools",
     "goals": "Goals",
+    "aspect_switch": "Aspects on / off",
     "background_tasks": "Background tasks",
     "knowledge_base": "Knowledge base",
     "knowledge_graph": "Knowledge graph",

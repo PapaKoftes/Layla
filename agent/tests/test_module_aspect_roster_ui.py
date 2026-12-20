@@ -29,6 +29,8 @@ const PROFILES = {
 };
 const SABLE = { id: 'sable', name: 'Sable', symbol: '☾', base_aspect: 'nyx', custom: true };
 let CUSTOM_FAIL = false;
+// The backend sends every aspect that is switched on.
+['nyx', 'echo', 'eris', 'cassandra', 'lilith'].forEach(id => { PROFILES[id] = { ok: true, aspect_id: id, name: id }; });
 globalThis.fetch = (u) => {
   const s = String(u || '');
   if (s.indexOf('/character/custom-aspects') >= 0) {
@@ -58,6 +60,14 @@ CUSTOM_FAIL = true;
 aspect.mergeCustomAspects([]);
 await aspect.initAspectRoster();
 check('module aspects survive a failed custom-aspects fetch', ASPECTS.some(a => a.id === 'brigid'));
+
+CUSTOM_FAIL = false;
+delete PROFILES.nyx;
+await aspect.initAspectRoster();
+check('an aspect the backend leaves out is gone', !ASPECTS.some(a => a.id === 'nyx') && ASPECTS.some(a => a.id === 'sable'));
+PROFILES.nyx = { ok: true, aspect_id: 'nyx', name: 'Nyx' };
+await aspect.initAspectRoster();
+check('and returns when it is sent again', ASPECTS.filter(a => a.id === 'nyx').length === 1);
 
 if (failed) { console.error(failed + ' assertion(s) failed'); process.exit(1); }
 console.log('all assertions passed');

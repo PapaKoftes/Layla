@@ -117,7 +117,23 @@ def _build_style_card(a: dict) -> str:
     return "\n".join(parts)
 
 
+def disabled_aspects() -> set[str]:
+    """Ids the operator switched off (config ``aspects_disabled``)."""
+    import runtime_safety
+
+    off = runtime_safety.load_config().get("aspects_disabled")
+    return {str(a).strip().lower() for a in off} if isinstance(off, list) else set()
+
+
 def _load_aspects() -> list[dict]:
+    """The aspects that are switched on. Every consumer reads this, so one switched off is gone everywhere at once."""
+    everyone, off = load_every_aspect(), disabled_aspects()
+    if not off:
+        return everyone
+    return [a for a in everyone if str(a.get("id") or "").lower() not in off] or everyone
+
+
+def load_every_aspect() -> list[dict]:
     global _ASPECTS_CACHE, _ASPECTS_CACHE_TS
     now = time.monotonic()
     if _ASPECTS_CACHE is not None and (now - _ASPECTS_CACHE_TS) < _ASPECTS_TTL:
@@ -301,7 +317,7 @@ def _resolve_custom_aspect(aspect_id: str, aspects: list[dict]) -> dict | None:
     Returns None when `aspect_id` is not a custom aspect (so the caller falls through to the miss path).
     """
     aid = str(aspect_id or "").strip().lower()
-    if not aid:
+    if not aid or aid in disabled_aspects():
         return None
     # Never let a custom row shadow a built-in of the same id.
     if any(str(a.get("id") or "").strip().lower() == aid and not a.get("custom") for a in aspects):
@@ -479,7 +495,10 @@ def select_aspect(message: str, force_aspect: str = "") -> dict:
             q_vec = embed(message)
             best_id = None
             best_sim = _EMBED_COSINE_THRESHOLD
+            present = {a.get("id") for a in aspects}
             for aid, a_vec in embs.items():
+                if aid not in present:  # switched off since the vectors were cached
+                    continue
                 sim = _cosine_sim(q_vec, a_vec)
                 if sim > best_sim:
                     best_sim = sim

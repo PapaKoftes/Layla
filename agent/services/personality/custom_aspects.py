@@ -91,7 +91,9 @@ def save_custom_aspect(spec: dict[str, Any]) -> dict[str, Any]:
     aid = str(spec.get("id") or "").strip().lower()
     if not _ID_RE.match(aid):
         return {"ok": False, "error": "id must be lowercase, start with a letter, [a-z0-9_], 2-32 chars"}
-    if aid in ALL_ASPECTS:
+    from services.personality.aspect_data import aspects_from_disk
+
+    if aid in ALL_ASPECTS or aid in {str(a["id"]).lower() for a in aspects_from_disk()}:  # also one switched off
         return {"ok": False, "error": f"'{aid}' is a built-in aspect — pick another id"}
     base = str(spec.get("base_aspect") or "morrigan").strip().lower()
     if base not in ALL_ASPECTS:
