@@ -17,6 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — aspects are experts who stay in their field
+- **Every aspect has her own field, school of thought, background and evidence standard** (`lane` in `personalities/<id>.json`), and questions go to whoever owns the field. When the words don't make it clear, Layla asks the model (about 0.4 s, only with a model server such as Basalt). On 34 everyday questions, matching words found the right aspect for 11 and the model for 33.
+- **Outside her field an aspect says so**, gives at most a short take labelled as an outsider's, and offers to switch to the owner.
+- **Council:** a judgement question that spans fields gets each owner's position and where they disagree, in one reply.
+- **Brigid, a seventh aspect** for machining, CAD, electronics, robotics and 3D printing.
+- **A knowledge base for every aspect.** New packs: security and reliability (Cassandra), creative and design (Eris), ethics, rights and strategy (Lilith), CAD, printing and automation (Brigid).
+- An aspect is now one file: roster, routing, council, voice speed, tool order and titles are read from it, so adding a file adds an aspect.
+- Switches: `aspect_lanes_enabled`, `aspect_council_enabled`, `aspect_lane_model_enabled`.
+
+### Fixed — knowledge reached the model only with Chroma installed
+- **Without Chroma, every answer was grounded in the first 4 KB of the same two documents**, whatever was asked. Layla now searches the knowledge library by keyword, prefers the active aspect's documents, and adds nothing when nothing fits.
+- **Starting the model engine and waiting for it took the full 10-minute timeout** even when it was ready in seconds.
+
 ### Added — Layla runs the model engine for you (Basalt / llama-server)
 Models the bundled llama-cpp-python cannot load (Qwen4) run in a separate engine. Before, you had to start it by hand, the right way (CUDA DLLs, grammar on, thinking off), before Layla. With `model_server_enabled`, Layla starts it at startup, shows it in `/health` (starting / ready, or exited with the log tail), and stops it on shutdown. On Windows it also stops when the Layla window is closed, so it never keeps holding 15 GB of VRAM. A message sent while the model loads waits instead of failing, and an engine already running on the port is reused, not started twice. The server address, model name and context size come from the same settings, so they can't disagree with what's running. See docs/RUNBOOKS.md. Measured with Qwen4 on an RTX 5060 Ti: about 3× faster turns than llama-server, the same answers.
 

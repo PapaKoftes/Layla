@@ -319,7 +319,10 @@ class TestToolPreferences:
         assert prefs == {"boost": [], "suppress": []}
 
     def test_all_known_aspects_present(self):
-        expected_aspects = {"cassandra", "echo", "nyx", "eris", "morrigan", "lilith"}
+        from services.personality.aspect_data import builtin_aspect_ids
+
+        expected_aspects = set(builtin_aspect_ids())
+        assert {"cassandra", "echo", "nyx", "eris", "morrigan", "lilith", "brigid"} <= expected_aspects
         assert set(ASPECT_TOOL_PREFERENCES.keys()) == expected_aspects
 
     def test_all_entries_have_boost_and_suppress(self):

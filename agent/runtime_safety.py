@@ -645,6 +645,12 @@ def load_config() -> dict:
             "operator_protection_policy_pin_enabled": True,
             "ui_decision_trace_enabled": False,
             "aspect_tool_ordering_enabled": True,
+            # Expert lanes: route to the field's owner, and out-of-lane replies say so (services/personality/lanes.py).
+            "aspect_lanes_enabled": True,
+            # One-round council when a judgement question spans two or more lanes.
+            "aspect_council_enabled": True,
+            # Ask the model server whose field a question is in when its words don't make it clear (~0.4 s).
+            "aspect_lane_model_enabled": True,
             "initiative_ledger_enabled": True,
             "initiative_escalation_after_ignores": 4,
             "in_loop_plan_governance_enabled": True,
@@ -1462,67 +1468,6 @@ def load_lens_knowledge() -> str:
     except Exception:
         pass
     return "\n\n".join(summaries) if summaries else ""
-
-
-def _knowledge_priority_from_text(text: str) -> str:
-    """Parse optional YAML front matter priority. Default support."""
-    if not (text or "").strip().startswith("---"):
-        return "support"
-    for line in (text or "").split("\n")[1:]:
-        line = line.strip()
-        if line == "---":
-            break
-        if line.lower().startswith("priority:") and ":" in line:
-            val = line.split(":", 1)[1].strip().lower()
-            if val in ("core", "support", "flavor"):
-                return val
-    return "support"
-
-
-def load_knowledge_docs(max_bytes: int = 6000) -> str:
-    """Walk knowledge/ and concatenate .md / .txt files up to max_bytes. Excludes .identity. Priority: core > support > flavor."""
-    kdir = knowledge_dir()
-    if not kdir.exists():
-        return ""
-    # Preset scoping (v1.7.5): when the operator has selected a preset/pack set, only inject
-    # docs from enabled packs. Default (nothing configured) -> _enabled is None -> all docs.
-    _enabled = None
-    _is_enabled = None
-    try:
-        from layla.memory.knowledge_packs import is_doc_enabled, resolve_enabled_packs
-        _enabled = resolve_enabled_packs(load_config())
-        _is_enabled = is_doc_enabled
-    except Exception:
-        _is_enabled = None
-    collected = []
-    for ext in ("*.md", "*.txt"):
-        for f in sorted(kdir.rglob(ext)):
-            if ".identity" in str(f):
-                continue
-            if _is_enabled is not None and not _is_enabled(f, _enabled):
-                continue
-            try:
-                text = _read_cached(f)
-                priority = _knowledge_priority_from_text(text)
-                if text.strip().startswith("---"):
-                    end = text.find("\n---", 3)
-                    body = text[end + 4:].strip() if end >= 0 else text
-                else:
-                    body = text
-                collected.append((priority, f"--- {f.name} ---\n{body[:8000]}"))
-            except Exception:
-                continue
-    order = {"core": 0, "support": 1, "flavor": 2}
-    collected.sort(key=lambda x: order.get(x[0], 1))
-    parts = []
-    total = 0
-    for _, chunk in collected:
-        if total >= max_bytes:
-            break
-        remaining = max_bytes - total
-        parts.append(chunk[:remaining])
-        total += len(parts[-1])
-    return "\n\n".join(parts)
 
 
 def is_tool_allowed(tool_name: str) -> bool:

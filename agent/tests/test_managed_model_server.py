@@ -199,6 +199,11 @@ def test_basalt_command_turns_on_grammars_and_turns_off_thinking(monkeypatch, tm
     pack = tmp_path / "Qwen4.basalt"
     pack.write_bytes(b"x")
     monkeypatch.setenv("LAYLA_DATA_DIR", str(tmp_path / "data"))
+    # The budget is capped to the RAM free right now; pin it, or this fails whenever the machine is busy.
+    import types
+
+    import psutil
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: types.SimpleNamespace(available=20 * 2**30))
     argv, env, cwd = ms.build_command({"model_server_engine": "basalt", "model_server_dir": str(root),
                                        "model_server_model": str(pack), "model_server_port": 8090,
                                        "model_server_context": 16384, "model_server_alias": "qwen4"})
@@ -206,11 +211,32 @@ def test_basalt_command_turns_on_grammars_and_turns_off_thinking(monkeypatch, tm
     assert conf["server"]["gbnf-grammar"] == "on" and conf["server"]["health-loading"] == "503"
     m = conf["models"][0]
     assert m["reasoning-effort"] == "none" and m["max-context"] == 16384 and m["alias"] == "qwen4"
-    assert m.get("resident-budget-gib"), "no RAM expert budget: Basalt fills RAM to its guard and refuses requests"
+    assert m.get("resident-budget-gib") == 4, "no RAM expert budget: Basalt fills RAM to its guard and refuses requests"
     assert env["PATH"].split(";" if sys.platform == "win32" else ":")[0] == str(root / "cuda")
     with pytest.raises(ValueError, match="not a file"):
         ms.build_command({"model_server_engine": "basalt", "model_server_dir": str(root),
                           "model_server_model": str(tmp_path / "missing.basalt")})
+
+
+def test_start_and_wait_returns_when_ready_not_at_the_timeout(engine):
+    """It joined the watcher thread, which keeps running to report crashes: 10 minutes for an engine ready in 8 s."""
+    ms, cfg, load_s = engine
+    load_s["v"] = 0.5
+    t = time.time()
+    assert ms.start(cfg, wait=True)["status"] == "ready"
+    assert time.time() - t < 15  # the fixture's timeout is 30 s
+
+
+def test_a_quick_choice_never_waits_for_a_loading_engine(engine):
+    from services.llm.gbnf_grammar import run_remote_choice
+
+    ms, cfg, load_s = engine
+    load_s["v"] = 5.0
+    ms.start(cfg)
+    c = {**cfg, "llama_server_url": ms.server_url(cfg)}
+    t = time.time()
+    assert run_remote_choice(c, "pick", ["a", "b"]) is None
+    assert time.time() - t < 2
 
 
 def test_health_reports_the_engine_as_the_model(engine):

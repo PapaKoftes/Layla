@@ -3,7 +3,7 @@
 Turns the operator's ``knowledge_preset`` / ``knowledge_packs`` config into the concrete set
 of enabled pack ids, and maps a knowledge file path to its pack. Pure + dependency-light
 (reads knowledge/packs/presets.json; takes cfg as an argument) so low-level callers like
-``runtime_safety.load_knowledge_docs`` can use it without an import cycle.
+``knowledge_lexical`` and the vector indexer can use it without an import cycle.
 
 Design: docs/design/KNOWLEDGE_PRESETS.md. Default (nothing configured) = ALL packs enabled,
 so behavior is unchanged until an operator opts into a preset.

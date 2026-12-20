@@ -82,12 +82,12 @@ async def run_debate(req: DebateRequest):
 def list_modes():
     """Return available deliberation modes and their descriptions."""
     from services.planning.debate_engine import (
-        ALL_ASPECT_IDS,
-        ASPECT_DOMAINS,
         MODE_COUNCIL,
         MODE_DEBATE,
         MODE_SOLO,
         MODE_TRIBUNAL,
+        all_aspect_ids,
+        aspect_domains,
     )
 
     return {
@@ -114,13 +114,13 @@ def list_modes():
             {
                 "id": MODE_TRIBUNAL,
                 "label": "Tribunal",
-                "aspects": 6,
-                "description": "All six aspects weigh in (expensive, for critical decisions).",
+                "aspects": len(all_aspect_ids()),
+                "description": "Every aspect weighs in (expensive, for critical decisions).",
             },
         ],
         "aspects": {
             aid: {"domains": domains}
-            for aid, domains in ASPECT_DOMAINS.items()
+            for aid, domains in aspect_domains().items()
         },
-        "all_aspect_ids": ALL_ASPECT_IDS,
+        "all_aspect_ids": all_aspect_ids(),
     }

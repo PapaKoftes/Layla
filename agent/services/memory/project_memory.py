@@ -23,6 +23,16 @@ DEFAULT_MAX_FILES = 500
 DEFAULT_MAX_LIST = 200
 
 
+
+def _default_aspect_blocks() -> dict:
+    """{aspect_id: {"notes": [], "focus": ...}} for every loaded aspect (focus: her JSON "project_focus")."""
+    try:
+        from services.personality.aspect_data import aspects_from_disk
+
+        return {str(a["id"]).lower(): {"notes": [], "focus": str(a.get("project_focus") or "")} for a in aspects_from_disk()}
+    except Exception:
+        return {}
+
 def memory_file_path(workspace_root: Path) -> Path:
     return workspace_root.resolve() / RELATIVE_PATH
 
@@ -49,14 +59,7 @@ def empty_document(workspace_resolved: str) -> dict[str, Any]:
         "modules": {},
         "issues": [],
         "plans": [],
-        "aspects": {
-            "morrigan": {"notes": [], "focus": "execution"},
-            "nyx": {"notes": [], "focus": "knowledge"},
-            "echo": {"notes": [], "focus": "patterns"},
-            "eris": {"notes": [], "focus": "ideas"},
-            "lilith": {"notes": [], "focus": "governance"},
-            "cassandra": {"notes": [], "focus": "reactive truth"},
-        },
+        "aspects": _default_aspect_blocks(),
         "signals": {"last_step_count": 0},
         "last_iteration": "",
         "repo_map": {"roots": [], "entry_points": []},
@@ -425,6 +428,9 @@ def aspect_hint(mem: dict[str, Any], aspect: str = "morrigan") -> str:
         return ""
     aspects = mem.get("aspects") if isinstance(mem.get("aspects"), dict) else {}
     block = aspects.get(aid.lower()) or aspects.get(aid)
+    if not isinstance(block, dict):
+        # An aspect added after this project's memory was created: her focus, no notes yet.
+        block = _default_aspect_blocks().get(aid.lower())
     if not isinstance(block, dict):
         return ""
     focus = str(block.get("focus") or "").strip()

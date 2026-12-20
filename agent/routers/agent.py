@@ -244,7 +244,9 @@ def _active_name_set(result_or_aspect) -> set:
             # speaker, so fall back to STRIP-ALL by including every built-in name — matching the
             # live-stream (active_names=None) behavior so the done frame doesn't re-introduce a label
             # the stream already stripped.
-            s.update({"morrigan", "nyx", "echo", "eris", "cassandra", "lilith"})
+            from services.personality.aspect_data import aspect_names as _an
+
+            s.update(n.lower() for n in _an())
         from services.agent.response_builder import _known_custom_aspect_names
         s.update(c.lower() for c in _known_custom_aspect_names())
     except Exception:

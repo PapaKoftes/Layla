@@ -5,12 +5,14 @@
   "maker": [
     "core",
     "fabrication",
+    "automation",
     "embedded",
     "engineering"
   ],
   "engineer": [
     "core",
     "engineering",
+    "security",
     "reasoning"
   ],
   "researcher": [
@@ -22,7 +24,9 @@
   "everything": [
     "core",
     "engineering",
+    "security",
     "fabrication",
+    "automation",
     "embedded",
     "research",
     "reasoning",

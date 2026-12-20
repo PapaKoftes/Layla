@@ -1,7 +1,7 @@
 ---
 priority: core
 domain: fabrication
-aspect: morrigan
+aspect: brigid
 summary: G-code/M-code essentials a router/mill operator uses daily, with a worked program and alarm triage.
 ---
 

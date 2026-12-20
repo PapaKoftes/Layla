@@ -892,7 +892,7 @@ export function _renderDeliberationTranscript(msgDiv, meta) {
       card.style.cssText = 'padding:6px 8px;border-left:2px solid var(--asp-' + asp + ', var(--violet));background:rgba(0,0,0,0.2);border-radius:2px';
       var header = document.createElement('div');
       header.style.cssText = 'font-size:0.66rem;font-weight:600;color:var(--asp-' + asp + ', var(--text));margin-bottom:3px;text-transform:uppercase;letter-spacing:0.08em';
-      header.textContent = (ASPECT_SYMBOLS[asp] || '◇') + ' ' + asp;
+      header.textContent = (ASPECT_SYMBOLS[asp] || ((facetMetaFromNameOrId(asp) || {}).sym) || '◇') + ' ' + asp;
       card.appendChild(header);
       var body = document.createElement('div');
       body.style.cssText = 'font-size:0.72rem;color:var(--text);line-height:1.4;white-space:pre-wrap';

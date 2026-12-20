@@ -1,7 +1,7 @@
 ---
 priority: core
 domain: embedded
-aspect: morrigan
+aspect: brigid
 summary: GPIO, ADC/DAC, PWM, timers/interrupts, logic levels, level shifting, power limits, and reading a datasheet.
 ---
 

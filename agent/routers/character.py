@@ -176,7 +176,7 @@ def voice_params_metadata():
 def all_earnable_titles():
     """All earnable titles across all aspects (with unlock conditions)."""
     from services.personality.character_creator import EARNABLE_TITLES
-    return EARNABLE_TITLES
+    return dict(EARNABLE_TITLES.items())
 
 
 # ── Custom aspects (BL-092 — create your own) ────────────────────────────────

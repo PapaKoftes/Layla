@@ -21,6 +21,7 @@ existing outlines -> instructor -> plain-parse chain.
 """
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Iterable
 from typing import Any
@@ -272,6 +273,41 @@ def run_remote_gbnf_agent_decision(
     except Exception as e:
         logger.debug("gbnf remote: parse_decision failed: %s", e)
         return None
+
+
+def run_remote_choice(cfg: dict, prompt: str, choices: list[str], *, max_items: int = 1,
+                      timeout_seconds: float = 15) -> list[str] | None:
+    """Let the model pick up to ``max_items`` of ``choices`` (it can write nothing else), best first.
+
+    For a quick judgement before a turn, so it never waits for an engine that is still loading: ``None`` when no
+    llama.cpp-compatible server is ready, or on any miss."""
+    try:
+        from services.llm.inference_router import is_llama_cpp_server, run_completion_openai_compatible
+
+        if cfg.get("model_server_enabled"):
+            from services.llm import model_server
+
+            if model_server.status().get("status") != "ready":
+                return None
+        _url = (cfg.get("llama_server_url") or "").strip().rstrip("/")
+        if not choices or _url in _grammar_refused or not is_llama_cpp_server(cfg):
+            return None
+        item = "item ::= " + " | ".join(json.dumps(c) for c in choices)
+        root = "root ::= item" + ' ("," item)?' * (max_items - 1)
+        from services.llm.llm_gateway import llm_serialize_lock
+
+        out = run_completion_openai_compatible(
+            cfg, prompt, 8 * max_items, 0.0, 1.0, 1.0, 1, [], False, timeout_seconds, llm_serialize_lock,
+            model_name=cfg.get("remote_model_name") or "layla", extra_body={"grammar": root + "\n" + item},
+        )
+        text = ((out or {}).get("choices") or [{}])[0].get("message", {}).get("content") or ""
+    except Exception as e:
+        logger.debug("gbnf remote: choice failed: %s", e)
+        return None
+    picked = [p.strip() for p in text.strip().split(",")]
+    if not all(p in choices for p in picked):  # an error text, or a server that ignored the grammar
+        return None
+    return list(dict.fromkeys(picked))
 
 
 # ── operator-fact extraction grammar (BL-376) ───────────────────────────────

@@ -229,8 +229,11 @@ EDITABLE_SCHEMA: list[dict[str, Any]] = [
         "hint": "Allow adult/NSFW content in system policy when combined with uncensored; use @lilith + register keywords per message for Lilith NSFW mode.",
     },
     {"key": "enable_cot", "type": "boolean", "category": "safety", "default": True, "hint": "Chain-of-thought reasoning."},
-    {"key": "deliberation_enabled", "type": "boolean", "category": "safety", "default": False, "hint": "Multi-aspect debate prompt: all six aspects weigh in before answering. Off by default — small models render the six scaffold lines as ~6 stitched answers. Leave off for normal single-voice chat."},
-    {"key": "deliberation_mode", "type": "string", "category": "safety", "options": ["solo", "auto", "debate", "council", "tribunal"], "default": "auto", "hint": "Multi-aspect deliberation: solo=one voice, auto=detect complexity, debate=2, council=3, tribunal=all 6."},
+    {"key": "aspect_lanes_enabled", "type": "boolean", "category": "safety", "default": True, "hint": "Expert lanes: each aspect answers as an expert only in her own field. Questions go to the field's owner; an aspect asked outside her field says so and offers to switch."},
+    {"key": "aspect_council_enabled", "type": "boolean", "category": "safety", "default": True, "hint": "When a judgement question spans two or more fields, the owning aspects each give their position and say where they disagree."},
+    {"key": "aspect_lane_model_enabled", "type": "boolean", "category": "safety", "default": True, "hint": "When the words of a question don't make its field clear, ask the model which aspect it belongs to (about 0.4 s; only with a model server such as Basalt)."},
+    {"key": "deliberation_enabled", "type": "boolean", "category": "safety", "default": False, "hint": "Multi-aspect debate prompt: every aspect weighs in before answering. Off by default — small models render the scaffold lines as stitched answers. Leave off for normal single-voice chat."},
+    {"key": "deliberation_mode", "type": "string", "category": "safety", "options": ["solo", "auto", "debate", "council", "tribunal"], "default": "auto", "hint": "Multi-aspect deliberation: solo=one voice, auto=detect complexity, debate=2, council=3, tribunal=every aspect."},
     {"key": "enable_self_reflection", "type": "boolean", "category": "safety", "default": True, "hint": "Post-response self-reflection. NOTE: hardware auto-tune manages this per tier and reverts it to off on the weakest (potato) tier — lock it via auto_tune_locked_keys or turn off auto_tune_enabled to force a manual value."},
     {
         "key": "direct_feedback_enabled",

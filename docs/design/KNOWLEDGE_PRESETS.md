@@ -1,6 +1,6 @@
 # Knowledge Presets — Design (target: v1.7.5)
 
-Status: **planned** · Owner: PapaKoftes · Supersedes the flat `knowledge/` convention
+Status: **shipped** (packs, presets, picker, API). Delivery changed since this was written: `load_knowledge_docs()` is gone. Each turn searches the enabled packs (vector search with Chroma, otherwise keyword search in `layla/memory/knowledge_lexical.py`) and injects only what matches the question, preferring the active aspect's docs. The text below is the original design. · Owner: PapaKoftes · Supersedes the flat `knowledge/` convention
 
 ## Problem
 

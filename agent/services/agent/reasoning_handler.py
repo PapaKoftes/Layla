@@ -72,6 +72,22 @@ def handle_reasoning_intent(
         if any(isinstance(s, dict) and s.get("action") not in (None, "", "reason", "think", "none", "pre_read_probe")
                for s in _steps):
             goal = _operator + "\n\n[Tool results so far]:\n" + _al._format_steps(_steps) + _REPLY_ENDS_TURN
+        # Lanes (services/personality/lanes.py): a council for a judgement call across fields, or the out-of-lane
+        # contract when the operator's chosen aspect is asked about another aspect's field. In the goal, so the
+        # streamed reply (the UI's path) gets it too.
+        try:
+            from services.personality.lanes import route_for_turn
+            from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+            _route = route_for_turn(run_params.get("active_aspect"), strip_enrichment_prefix(_operator),
+                                    orchestrator._load_aspects(), run_params.get("cfg") or {})
+            state["lane_route"] = {
+                "council": [m.get("id") for m in _route["council"]],
+                "out_of_lane_owner": (_route["out_of_lane"] or {}).get("id"),
+            }
+            goal += _route["directive"]
+        except Exception as _lane_e:
+            logger.debug("lane route skipped: %s", _lane_e)
 
     active_aspect = run_params["active_aspect"]
     cfg = run_params["cfg"]

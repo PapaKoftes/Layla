@@ -351,7 +351,7 @@ def llm_decision(
     if show_thinking:
         try:
             aspects = orchestrator._load_aspects()
-            roster = getattr(orchestrator, "_DELIBERATION_ROSTER", ["morrigan", "nyx", "echo"])
+            roster = orchestrator._deliberation_roster()
             for aid in roster[:3]:
                 a = next((x for x in aspects if x.get("id") == aid), None)
                 if a and aid != active_aspect.get("id"):

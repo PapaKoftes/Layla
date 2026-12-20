@@ -1,7 +1,7 @@
 ---
 priority: support
 domain: fabrication
-aspect: morrigan
+aspect: brigid
 summary: Workholding methods, avoiding hold-down collisions, dust/chip management, and machine safety rules.
 ---
 

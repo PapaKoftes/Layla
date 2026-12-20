@@ -164,37 +164,44 @@ class TestSelectDeliberationMode:
 class TestSelectAspectsForTask:
     """Tests for domain-aware aspect selection."""
 
-    def test_code_task_picks_cassandra(self):
+    # Members come from each aspect's lane (personalities/*.json "lane"), not a word list in the engine.
+    def test_code_task_picks_its_owner_and_a_critic(self):
         from services.planning.debate_engine import select_aspects_for_task
-        aspects = select_aspects_for_task("fix the code architecture performance", "debate", {})
-        assert "cassandra" in aspects
-        assert len(aspects) == 2
+        aspects = select_aspects_for_task("refactor this python api into a module", "debate", {})
+        assert aspects == ["morrigan", "cassandra"]  # owner, then the first second-opinion seat
 
     def test_ethics_task_picks_lilith(self):
         from services.planning.debate_engine import select_aspects_for_task
-        aspects = select_aspects_for_task("is this safe and ethical with proper boundaries", "council", {})
-        assert "lilith" in aspects
+        aspects = select_aspects_for_task("is it ethical to sell this data, and what does gdpr say", "council", {})
+        assert aspects[0] == "lilith"
         assert len(aspects) == 3
 
     def test_creativity_task_picks_eris(self):
         from services.planning.debate_engine import select_aspects_for_task
-        aspects = select_aspects_for_task("brainstorm unconventional alternatives", "debate", {})
-        assert "eris" in aspects
+        aspects = select_aspects_for_task("brainstorm a brand name and logo concept", "debate", {})
+        assert aspects[0] == "eris"
 
-    def test_investigation_picks_nyx(self):
+    def test_research_picks_nyx(self):
         from services.planning.debate_engine import select_aspects_for_task
-        aspects = select_aspects_for_task("deep analysis and investigation of the truth", "debate", {})
-        assert "nyx" in aspects
+        aspects = select_aspects_for_task("is the evidence in these studies a meta-analysis or one paper", "debate", {})
+        assert aspects[0] == "nyx"
 
-    def test_empathy_picks_echo(self):
+    def test_feelings_pick_echo(self):
         from services.planning.debate_engine import select_aspects_for_task
-        aspects = select_aspects_for_task("help me communicate my feelings to the team", "debate", {})
-        assert "echo" in aspects
+        aspects = select_aspects_for_task("how do I bring up my feelings with my partner", "debate", {})
+        assert aspects[0] == "echo"
 
-    def test_tribunal_returns_all(self):
+    def test_fabrication_picks_brigid(self):
+        from services.planning.debate_engine import select_aspects_for_task
+        aspects = select_aspects_for_task("feeds and speeds for a 6 mm end mill in aluminium", "debate", {})
+        assert aspects[0] == "brigid"
+
+    def test_tribunal_returns_every_loaded_aspect(self):
+        import orchestrator
         from services.planning.debate_engine import select_aspects_for_task
         aspects = select_aspects_for_task("full review", "tribunal", {})
-        assert len(aspects) == 6
+        assert sorted(aspects) == sorted(a["id"] for a in orchestrator._load_aspects())
+        assert "brigid" in aspects
 
     def test_solo_returns_morrigan(self):
         from services.planning.debate_engine import select_aspects_for_task
@@ -309,9 +316,12 @@ def test_deliberation_tribunal_mode(mock_completion, mock_personality):
         mode="tribunal",
     )
 
+    import orchestrator
+
+    n = len(orchestrator._load_aspects())
     assert result.mode == "tribunal"
-    assert len(result.participating_aspects) == 6
-    assert len(result.aspect_responses) == 6
+    assert len(result.participating_aspects) == n
+    assert len(result.aspect_responses) == n
     assert result.final_response
 
 
@@ -385,18 +395,24 @@ def test_auto_mode_selects_solo_for_simple(mock_completion, mock_personality):
 
 
 def test_all_aspects_have_domains():
-    from services.planning.debate_engine import ALL_ASPECT_IDS, ASPECT_DOMAINS
+    from services.planning.debate_engine import all_aspect_ids, aspect_domains
 
-    for aid in ALL_ASPECT_IDS:
-        assert aid in ASPECT_DOMAINS
-        assert len(ASPECT_DOMAINS[aid]) >= 3, f"{aid} has fewer than 3 domains"
+    domains = aspect_domains()
+    for aid in all_aspect_ids():
+        assert aid in domains, f"{aid} declares no lane"
+        assert len(domains[aid]) >= 3, f"{aid} has fewer than 3 fields"
 
 
-def test_all_six_aspects_listed():
-    from services.planning.debate_engine import ALL_ASPECT_IDS
+def test_every_loaded_aspect_is_listed():
+    import json
+    from pathlib import Path
 
-    expected = {"morrigan", "nyx", "echo", "eris", "cassandra", "lilith"}
-    assert set(ALL_ASPECT_IDS) == expected
+    from services.planning.debate_engine import all_aspect_ids
+
+    on_disk = {json.loads(f.read_text(encoding="utf-8"))["id"]
+               for f in (Path(__file__).resolve().parents[2] / "personalities").glob("*.json")}
+    assert on_disk <= set(all_aspect_ids())
+    assert "brigid" in on_disk
 
 
 # ---------------------------------------------------------------------------

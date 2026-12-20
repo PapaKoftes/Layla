@@ -373,8 +373,31 @@ _STREAM_ALLCAPS_MARKER_RE = re.compile(r"\[(?!TOOL\b)[A-Z][A-Z0-9_]{2,}\s*:[^\]]
 # The old strip only caught the bare `Name:` form. _strip_leading_speaker_label() below covers the
 # full decorated/sigil/heading/Layla/newline vocabulary, NAME-GATED so a real heading ("## Overview")
 # or prose that merely starts with a word is never touched.
-_ASPECT_NAMES_BASE = ("Layla", "Morrigan", "Nyx", "Echo", "Eris", "Cassandra", "Lilith")
-_ASPECT_SIGILS = "⚔✦◎⚡⌖⊛"
+# Names and sigils come from the loaded aspects (personalities/*.json), so an added aspect's self-label is
+# stripped too; the literals are only the floor if the aspects cannot be read.
+_ASPECT_NAMES_FLOOR = ("Layla", "Morrigan", "Nyx", "Echo", "Eris", "Cassandra", "Lilith")
+_ASPECT_SIGILS_FLOOR = "⚔✦◎⚡⌖⊛"
+
+
+def _aspect_names_base() -> tuple[str, ...]:
+    try:
+        from services.personality.aspect_data import aspect_names
+
+        names = [n for n in aspect_names() if n]
+    except Exception:
+        names = []
+    out = ["Layla"] + [n for n in (names or list(_ASPECT_NAMES_FLOOR)) if n != "Layla"]
+    return tuple(dict.fromkeys(out))
+
+
+def _aspect_sigils() -> str:
+    try:
+        from services.personality.aspect_data import aspect_sigils
+
+        s = aspect_sigils()
+    except Exception:
+        s = ""
+    return "".join(dict.fromkeys(_ASPECT_SIGILS_FLOOR + s))
 
 # Custom (operator-created) aspect display names, resolved lazily + cached so a leading
 # 'CustomName:' label is stripped on EVERY reply path (fast-path, /v1, Ollama, /voice, deliberation)
@@ -399,7 +422,7 @@ def _known_custom_aspect_names() -> tuple[str, ...]:
                 continue
             n = str(a.get("name") or "").strip()
             # Skip built-ins (already covered) and absurd/blank names.
-            if n and n.lower() not in {b.lower() for b in _ASPECT_NAMES_BASE} and 1 <= len(n) <= 60 and n not in out:
+            if n and n.lower() not in {b.lower() for b in _aspect_names_base()} and 1 <= len(n) <= 60 and n not in out:
                 out.append(n)
     except Exception:
         pass
@@ -425,13 +448,22 @@ def _strip_leading_speaker_label(t: str, extra_names: tuple[str, ...] = (), acti
     context) the bare form strips defensively for all names, as before."""
     if not t:
         return t
-    names = tuple(n for n in (_ASPECT_NAMES_BASE + tuple(extra_names) + _known_custom_aspect_names()) if n)
+    names = tuple(n for n in (_aspect_names_base() + tuple(extra_names) + _known_custom_aspect_names()) if n)
     if not names:
         return t
+    if "(" in t[:160]:  # a council's first section heading is content, not a self-label
+        try:
+            import orchestrator
+            from services.personality.lanes import is_council_heading
+
+            if is_council_heading(t, orchestrator._load_aspects()):
+                return t
+        except Exception as e:
+            logger.debug("council heading check failed: %s", e)
     name_alt = "|".join(re.escape(n) for n in names)
     # Tolerate a trailing VS16 (U+FE0F) emoji variation selector on the sigil ("⚔️ Morrigan:") — the
-    # bare codepoint is in _ASPECT_SIGILS but the presentation selector after it broke the ^ anchor.
-    sig = "[" + _ASPECT_SIGILS + "]️?"
+    # bare codepoint is in _aspect_sigils() but the presentation selector after it broke the ^ anchor.
+    sig = "[" + _aspect_sigils() + "]️?"
     # `core` = optional "Layla", a sigil on EITHER side of the name (sigil-then-name "⚔ Morrigan"
     # AND name-then-sigil "Morrigan ⚡"), and an optional aspect name — requiring ≥1 real token.
     # Name boundary: "(?![A-Za-z0-9])" instead of "\b" so a name wrapped in UNDERSCORE emphasis
@@ -719,11 +751,11 @@ def _maybe_partial_leading_label(s: str) -> bool:
     head = s.lstrip()
     if not head or len(head) > 64:
         return False
-    sig = "[" + _ASPECT_SIGILS + "]"
+    sig = "[" + _aspect_sigils() + "]"
     # (a) opens with markdown/sigil/blockquote decoration — any decorated label could follow.
     if re.match(r"^(?:>|#{1,3}|[*_]{1,2}|" + sig + r")", head):
         return True
-    names = _ASPECT_NAMES_BASE + ("assistant",) + _known_custom_aspect_names()
+    names = _aspect_names_base() + ("assistant",) + _known_custom_aspect_names()
     low = head.lower()
     # (b) a strict PREFIX of a name still being typed ("Mor" -> Morrigan).
     for _n in names:
@@ -1087,7 +1119,7 @@ def strip_junk_from_reply(text: str, aspect_names: tuple[str, ...] = (), active_
     # Deliberation scaffold '[⚔ MORRIGAN]' / '[✦ NYX]' — a bracket CONTAINING A SIGIL. Unambiguous
     # (a sigil never appears in prose), so strip it anywhere. The trailing ':?' consumes a colon that
     # sits OUTSIDE the bracket. NOT followed by '(' so a markdown link is never touched.
-    _sigcls = "[" + _ASPECT_SIGILS + "]"
+    _sigcls = "[" + _aspect_sigils() + "]"
     t = re.sub(r"\s*\[[^\]]*" + _sigcls + r"[^\]]*\](?!\()\s*:?\s*", " ", t).strip()
     # A LEADING bracketed self-label '[Morrigan]:' / '[Layla]:' / '[Assistant]:' — ANCHORED at the reply
     # start, the bracket content is JUST a persona/role name (optionally sigil-wrapped), terminated by a
@@ -1363,7 +1395,7 @@ def active_name_set(aspect) -> set:
         if n:
             s.add(n.lower())
         else:
-            s.update(x.lower() for x in _ASPECT_NAMES_BASE)
+            s.update(x.lower() for x in _aspect_names_base())
         s.update(c.lower() for c in _known_custom_aspect_names())
     except Exception:
         pass

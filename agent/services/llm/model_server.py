@@ -252,7 +252,9 @@ def start(cfg: dict, *, wait: bool = False) -> dict:
     t = threading.Thread(target=_watch, args=(cfg,), daemon=True, name="model-server-watch")
     t.start()
     if wait:
-        t.join(timeout=float(cfg.get("model_server_start_timeout_seconds") or 600) + 5)
+        # Not t.join(): the watcher outlives readiness to report a later crash, so joining it always ran the
+        # whole timeout (10 minutes for an engine that was ready in 8 s).
+        wait_until_ready(cfg, timeout=float(cfg.get("model_server_start_timeout_seconds") or 600) + 5)
     return status(cfg)
 
 

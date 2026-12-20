@@ -1503,9 +1503,11 @@ def _parse_knowledge_front_matter(text: str) -> dict[str, object]:
                     out["priority"] = val_l
                 elif key == "domain":
                     out["domain"] = val_l[:100]
-                elif key == "aspects":
-                    parts = [p.strip().lower() for p in raw_val.split(",") if p.strip()]
-                    out["aspects"] = parts[:20]
+                elif key in ("aspects", "aspect"):
+                    # Pack docs and the per-aspect docs say "aspect:" (singular). Only "aspects:" was read, so
+                    # those were never tied to their aspect and got no aspect boost in retrieval.
+                    parts = [p.split("#", 1)[0].strip().lower() for p in raw_val.split(",") if p.strip()]
+                    out["aspects"] = [p for p in parts if p and p != '""'][:20]
                 elif key == "difficulty" and val_l in ("beginner", "intermediate", "advanced"):
                     out["difficulty"] = val_l
                 elif key == "related":

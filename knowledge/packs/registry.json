@@ -1,5 +1,17 @@
 {
   "packs": {
+    "automation": {
+      "id": "automation",
+      "title": "CAD, Printing & Automation",
+      "aspect": "brigid",
+      "summary": "CAD and DFM, fits and tolerances, 3D printing, PLC, OPC UA, robots.",
+      "docs": [
+        "3d-printing.md",
+        "cad-dfm-and-tolerances.md",
+        "plc-opcua-and-robots.md"
+      ],
+      "approx_bytes": 9729
+    },
     "core": {
       "id": "core",
       "title": "Layla Core",
@@ -10,10 +22,22 @@
       ],
       "approx_bytes": 3072
     },
+    "creative": {
+      "id": "creative",
+      "title": "Creative & Design",
+      "aspect": "eris",
+      "summary": "Ideation, visual and interaction design, story, games, naming.",
+      "docs": [
+        "ideation.md",
+        "story-games-and-naming.md",
+        "visual-and-interaction-design.md"
+      ],
+      "approx_bytes": 7571
+    },
     "embedded": {
       "id": "embedded",
       "title": "Arduino & Embedded",
-      "aspect": "morrigan",
+      "aspect": "brigid",
       "summary": "Microcontrollers, GPIO/ADC/PWM/interrupts, sensors, motors, I2C/SPI/UART, robotics, debugging.",
       "docs": [
         "arduino-patterns.md",
@@ -23,7 +47,7 @@
         "motor-control-and-robotics.md",
         "sensors-and-actuators.md"
       ],
-      "approx_bytes": 31967
+      "approx_bytes": 31955
     },
     "engineering": {
       "id": "engineering",
@@ -40,10 +64,23 @@
       ],
       "approx_bytes": 36505
     },
+    "ethics": {
+      "id": "ethics",
+      "title": "Ethics, Rights & Strategy",
+      "aspect": "lilith",
+      "summary": "Ethical reasoning, privacy law, licences and contracts, negotiation.",
+      "docs": [
+        "ethical-reasoning.md",
+        "licences-and-intellectual-property.md",
+        "privacy-and-data-rights.md",
+        "strategy-and-negotiation.md"
+      ],
+      "approx_bytes": 11062
+    },
     "fabrication": {
       "id": "fabrication",
       "title": "CNC & Fabrication",
-      "aspect": "morrigan",
+      "aspect": "brigid",
       "summary": "G-code, CAM workflow, nesting, feeds & speeds, sheet-goods, tooling & workholding.",
       "docs": [
         "cam-workflow.md",
@@ -53,7 +90,7 @@
         "nesting-and-sheet-goods.md",
         "workholding-and-safety.md"
       ],
-      "approx_bytes": 34163
+      "approx_bytes": 34151
     },
     "psychology": {
       "id": "psychology",
@@ -96,6 +133,18 @@
         "verification-and-citation.md"
       ],
       "approx_bytes": 26073
+    },
+    "security": {
+      "id": "security",
+      "title": "Security & Reliability",
+      "aspect": "cassandra",
+      "summary": "Application security, threat modelling, incident response, root-cause analysis.",
+      "docs": [
+        "incidents-and-root-cause.md",
+        "threat-modelling.md",
+        "web-and-app-security.md"
+      ],
+      "approx_bytes": 9049
     }
   }
 }

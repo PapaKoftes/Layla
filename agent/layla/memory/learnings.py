@@ -316,7 +316,20 @@ def save_learning(
         return rid
 
 
-_ASPECT_LEARNING_PREFERENCE = {"echo": "preference", "morrigan": "strategy", "nyx": "fact"}
+class _AspectLearningPreference:
+    """The learning_type an aspect's recall leans toward: personalities/<id>.json "learning_type"."""
+
+    def get(self, aspect_id: str, default: str = "fact") -> str:
+        try:
+            from services.personality.aspect_data import aspect_value
+
+            v = aspect_value(aspect_id, "learning_type", default=None)
+        except Exception:
+            v = None
+        return str(v) if v else default
+
+
+_ASPECT_LEARNING_PREFERENCE = _AspectLearningPreference()
 
 
 def count_learnings() -> int:

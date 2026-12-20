@@ -84,6 +84,10 @@ def vector_search(query: str, collection: str = "knowledge", k: int = 8) -> dict
         elif collection == "knowledge":
             from layla.memory.vector_store import get_knowledge_chunks_with_sources
             chunks = get_knowledge_chunks_with_sources(query, k=k)
+            if not chunks:  # vector store off, cold or empty: same library by keyword
+                from layla.memory.knowledge_lexical import search as _lexical
+
+                chunks = _lexical(query, k=k)
             results = [{"content": c.get("text", ""), "text": c.get("text", ""), "source": c.get("source", "")} for c in chunks]
             return {"ok": True, "collection": collection, "query": query, "results": results[:k], "count": len(results)}
         else:

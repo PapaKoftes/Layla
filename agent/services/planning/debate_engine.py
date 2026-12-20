@@ -6,7 +6,7 @@ Modes:
   SOLO     - current behavior (1 aspect, no change)
   DEBATE   - 2 aspects argue opposing positions, synthesize
   COUNCIL  - 3 aspects deliberate, weighted vote
-  TRIBUNAL - all 6 aspects weigh in (expensive, rare)
+  TRIBUNAL - every loaded aspect weighs in (expensive, rare)
 
 Each mode follows a 3-phase pipeline:
   1. Independent generation - each aspect generates its response
@@ -33,19 +33,31 @@ from dataclasses import dataclass, field
 logger = logging.getLogger("layla")
 
 # ---------------------------------------------------------------------------
-# Aspect domain mapping -- which aspects are best suited for which task types
+# Aspect domains come from each aspect's lane (personalities/*.json, services/personality/lanes.py).
+# There used to be a hardcoded six-aspect map here, so a seventh or swapped-in aspect could never sit on
+# a council and the engine disagreed with routing about who owns what.
 # ---------------------------------------------------------------------------
 
-ASPECT_DOMAINS: dict[str, list[str]] = {
-    "morrigan":  ["code", "engineering", "implementation", "architecture", "debugging", "deploy"],
-    "nyx":       ["research", "analysis", "investigation", "depth", "synthesis", "knowledge"],
-    "echo":      ["empathy", "communication", "people", "feelings", "teaching", "patterns"],
-    "eris":      ["creativity", "alternatives", "disruption", "brainstorm", "unconventional"],
-    "cassandra": ["perception", "anomaly", "contradiction", "prediction", "review", "risk"],
-    "lilith":    ["ethics", "boundaries", "safety", "autonomy", "consent", "governance"],
-}
 
-ALL_ASPECT_IDS: list[str] = list(ASPECT_DOMAINS.keys())
+def _loaded_aspects() -> list[dict]:
+    try:
+        from orchestrator import _load_aspects
+
+        return [a for a in _load_aspects() if a.get("id")]
+    except Exception as exc:
+        logger.debug("debate_engine: aspects unavailable: %s", exc)
+        return []
+
+
+def aspect_domains() -> dict[str, list[str]]:
+    """{aspect_id: the fields she owns} for every loaded aspect with a lane."""
+    from services.personality.lanes import lane
+
+    return {a["id"]: list(lane(a).get("fields") or []) for a in _loaded_aspects() if lane(a)}
+
+
+def all_aspect_ids() -> list[str]:
+    return [a["id"] for a in _loaded_aspects()]
 
 # ---------------------------------------------------------------------------
 # Auto-trigger keyword patterns for mode detection
@@ -85,7 +97,7 @@ _MODE_ASPECT_COUNTS = {
     MODE_SOLO: 1,
     MODE_DEBATE: 2,
     MODE_COUNCIL: 3,
-    MODE_TRIBUNAL: 6,
+    MODE_TRIBUNAL: 0,  # every loaded aspect
 }
 
 # ---------------------------------------------------------------------------
@@ -184,6 +196,12 @@ def should_auto_deliberate(goal: str, state: dict | None, cfg: dict | None = Non
     """
     if _executed_a_tool(state):
         return MODE_SOLO
+    # The lanes already routed this turn (a one-call council, or the out-of-lane contract): the multi-call
+    # engine must not answer it a second way.
+    from services.personality.lanes import split_directive
+
+    if split_directive(goal or "")[1]:
+        return MODE_SOLO
     gl = (goal or "").lower().strip()
     if not gl:
         return MODE_SOLO
@@ -207,41 +225,36 @@ def select_aspects_for_task(
     exclude: list[str] | None = None,
 ) -> list[str]:
     """
-    Pick the most relevant aspects for the task domain.
+    Pick the aspects whose lanes the goal falls in: the owners of the fields it touches, best match first.
 
-    Scores each aspect by keyword overlap between the goal and its domain list.
-    Returns the top N aspects for the mode (2 for debate, 3 for council, 6 for tribunal).
-    Always returns at least 1 aspect (morrigan as fallback).
+    2 for debate, 3 for council, every loaded aspect for tribunal. Seats left after the owners go to the
+    remaining aspects in a stable order. Solo is the default aspect. Synthesis speaks as Layla, so no
+    aspect is forced onto the panel.
     """
-    n = _MODE_ASPECT_COUNTS.get(mode, 1)
-    if n <= 1:
-        return ["morrigan"]
+    from services.personality.lanes import lane_score
 
-    gl = goal.lower()
     exclude_set = set(exclude or [])
-
-    # Score each aspect by domain keyword hits
-    scores: list[tuple[float, str]] = []
-    for aid, domains in ASPECT_DOMAINS.items():
-        if aid in exclude_set:
-            continue
-        score = sum(1.0 for d in domains if d in gl)
-        scores.append((score, aid))
-
-    # Sort by score descending, then alphabetically for stability
-    scores.sort(key=lambda x: (-x[0], x[1]))
-
-    selected = [aid for _, aid in scores[:n]]
-
-    # Guarantee morrigan is always included (she synthesizes)
-    if "morrigan" not in selected and "morrigan" not in exclude_set:
-        selected[-1] = "morrigan"
-
-    # For tribunal mode, include all aspects
+    aspects = [a for a in _loaded_aspects() if a["id"] not in exclude_set]
     if mode == MODE_TRIBUNAL:
-        selected = [aid for aid in ALL_ASPECT_IDS if aid not in exclude_set]
+        return [a["id"] for a in aspects]
+    n = _MODE_ASPECT_COUNTS.get(mode, 1)
+    if n <= 1 or not aspects:
+        try:
+            from orchestrator import _default_aspect
 
-    return selected
+            return [_default_aspect().get("id") or "morrigan"]
+        except Exception:
+            return ["morrigan"]
+    # Owners first (best lane match). Spare seats go to the second-opinion aspects, in the order their JSON
+    # "council_fill_priority" gives (lower first), so a one-owner question gets a critic, not whoever sorts first.
+    def _fill(a: dict) -> float:
+        try:
+            return float(a.get("council_fill_priority"))
+        except (TypeError, ValueError):
+            return 1e9
+
+    scored = sorted(aspects, key=lambda a: (-lane_score(a, goal or ""), _fill(a), a["id"]))
+    return [a["id"] for a in scored[:n]]
 
 
 def _get_max_workers(cfg: dict) -> int:
@@ -318,13 +331,17 @@ def run_deliberation(
     Returns:
         DeliberationResult with the synthesized response and metadata.
     """
+    # The lane/council directive is a contract for a single reply, not part of the question.
+    from services.personality.lanes import split_directive
+
+    goal = split_directive(goal)[0]
     # Phase 0: determine mode
     if mode == "auto":
         mode = select_deliberation_mode(goal, state, cfg)
 
     if mode == MODE_SOLO:
         # Solo mode: single aspect, no pipeline
-        aspect_id = (aspects or ["morrigan"])[0]
+        aspect_id = (aspects or select_aspects_for_task(goal, MODE_SOLO, cfg))[0]
         text = _generate_aspect_response(goal, aspect_id, state, cfg)
         return DeliberationResult(
             mode=MODE_SOLO,

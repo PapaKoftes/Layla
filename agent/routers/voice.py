@@ -156,7 +156,9 @@ async def voice_speak(request: Request):
             if aspect_id:
                 _va.add(aspect_id.lower())
             else:
-                _va.update({"morrigan", "nyx", "echo", "eris", "cassandra", "lilith"})
+                from services.personality.aspect_data import aspect_names as _an
+
+                _va.update(n.lower() for n in _an())
             try:
                 from services.agent.response_builder import _known_custom_aspect_names
                 _va.update(c.lower() for c in _known_custom_aspect_names())
@@ -168,13 +170,13 @@ async def voice_speak(request: Request):
                 text = _ct
         except Exception:
             pass
-        # Map aspect → TTS speed (matches TTS_VOICE_STYLES in layla-app.js)
-        _ASPECT_SPEEDS = {
-            "morrigan": 1.05, "nyx": 0.82, "echo": 0.90,
-            "eris": 1.20, "cassandra": 1.15, "lilith": 0.78,
-        }
-        if aspect_id in _ASPECT_SPEEDS:
-            speed_override = _ASPECT_SPEEDS[aspect_id]
+        # The aspect's own TTS speed (personalities/<id>.json "tts_speed").
+        if aspect_id:
+            from services.personality.aspect_data import aspect_value as _av
+
+            _spd = _av(aspect_id, "tts_speed", default=None)
+            if isinstance(_spd, (int, float)) and _spd > 0:
+                speed_override = float(_spd)
         # An explicit user speed (settings slider) wins over the aspect default.
         if user_speed is not None:
             speed_override = user_speed

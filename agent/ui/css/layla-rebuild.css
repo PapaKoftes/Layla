@@ -45,6 +45,7 @@
   --asp-eris:      #b06a1e;
   --asp-cassandra: #1f7a72;
   --asp-lilith:    #a33b52;
+  --asp-brigid:    #b8860b;
 
   /* Semantic */
   --success: #3fae6b;
@@ -148,6 +149,7 @@ body.theme-obsidian {
   --asp-eris:      #ffb454;
   --asp-cassandra: #3fe0cf;
   --asp-lilith:    #ff7ba0;
+  --asp-brigid:    #f2c14e;
   --fx-strength: 0;        /* crisp; contrast comes from borders + text, not glow */
   --glow:    transparent;
   --wf-glow: transparent;

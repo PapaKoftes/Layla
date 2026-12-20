@@ -47,15 +47,43 @@ const ASPECT_SYMBOLS = { morrigan:'⚔', nyx:'✦', echo:'◎', eris:'⚡', cass
 // resolver takes the first match, so a custom aspect can never shadow one of them.
 const BUILTIN_ASPECTS = ASPECTS.slice();
 export const BUILTIN_ASPECT_IDS = Object.freeze(BUILTIN_ASPECTS.map(a => a.id));
+// MODULE aspects: built-ins the backend loads (personalities/*.json) that this static seed does not list —
+// a seventh aspect, or one dropped in later. They come from /character/aspects at runtime and sit between
+// the seed and the custom aspects, so adding an aspect needs no frontend edit.
+const _moduleRows = [];
+const _moduleIds = () => _moduleRows.map(a => a.id);
 const _CUSTOM_ID_RE = /^[a-z][a-z0-9_]{1,31}$/;
 
 export function isBuiltinAspect(id) {
-  return BUILTIN_ASPECT_IDS.indexOf(String(id || '').trim().toLowerCase()) >= 0;
+  const s = String(id || '').trim().toLowerCase();
+  return BUILTIN_ASPECT_IDS.indexOf(s) >= 0 || _moduleIds().indexOf(s) >= 0;
 }
 
-/** The custom slice of the live roster (everything after the 6 built-ins). */
+/** Rows the static sidebar does not have buttons for: module aspects, then custom aspects. */
 export function customAspects() {
   return ASPECTS.slice(BUILTIN_ASPECTS.length);
+}
+
+/** Merge built-in aspects from a `/character/aspects` payload ({id: profile}) that the seed lacks. */
+export function mergeModuleAspects(profiles) {
+  const seed = new Set(BUILTIN_ASPECT_IDS);
+  _moduleRows.length = 0;
+  Object.keys((profiles && typeof profiles === 'object') ? profiles : {}).forEach((key) => {
+    const p = profiles[key];
+    const id = String((p && p.aspect_id) || key || '').trim().toLowerCase();
+    if (!p || p.ok === false || !_CUSTOM_ID_RE.test(id) || seed.has(id)) return;
+    seed.add(id);
+    _moduleRows.push({
+      id,
+      sym: _cleanLine(p.symbol, 8) || '·',
+      name: _cleanLine(p.name, 60) || (id.charAt(0).toUpperCase() + id.slice(1)),
+      fn: _cleanLine(p.fn, 24) || 'Aspect',
+      desc: _cleanLine(p.tagline, 160),
+      color: _cleanLine(p.color_primary, 32),
+      module: true,
+    });
+  });
+  return _moduleRows.slice();
 }
 
 function _cleanLine(s, max) {
@@ -70,7 +98,7 @@ function _cleanLine(s, max) {
  * Returns the rows that were merged.
  */
 export function mergeCustomAspects(list) {
-  const seen = new Set(BUILTIN_ASPECT_IDS);
+  const seen = new Set(BUILTIN_ASPECT_IDS.concat(_moduleIds()));
   const rows = [];
   (Array.isArray(list) ? list : []).forEach((c) => {
     if (!c || typeof c !== 'object') return;
@@ -93,6 +121,7 @@ export function mergeCustomAspects(list) {
   // Rebuild in place: importers (input.js, main.js, window.ASPECTS) hold this exact array.
   ASPECTS.length = 0;
   BUILTIN_ASPECTS.forEach(a => ASPECTS.push(a));
+  _moduleRows.forEach(a => ASPECTS.push(a));
   rows.forEach(r => ASPECTS.push(r));
   try { renderCustomAspectBar(); } catch (_) {}
   try { bus.emit('aspect:roster', { aspects: ASPECTS.slice() }); } catch (_) {}
@@ -101,6 +130,18 @@ export function mergeCustomAspects(list) {
 
 /** Pull the operator's custom aspects from the backend and merge them into the roster. */
 export async function refreshCustomAspects() {
+  try {
+    const rb = await fetch('/character/aspects', { headers: { Accept: 'application/json' } });
+    mergeModuleAspects(await rb.json());
+    // Rebuild now, keeping the custom rows already merged, so module aspects appear even if the
+    // custom-aspects fetch below fails.
+    const customs = ASPECTS.filter(a => a && a.custom);
+    ASPECTS.length = 0;
+    BUILTIN_ASPECTS.forEach(a => ASPECTS.push(a));
+    _moduleRows.forEach(a => ASPECTS.push(a));
+    customs.forEach(a => ASPECTS.push(a));
+    try { renderCustomAspectBar(); } catch (_) {}
+  } catch (_) { /* seed roster still works */ }
   try {
     const r = await fetch('/character/custom-aspects', { headers: { Accept: 'application/json' } });
     const d = await r.json();
@@ -190,7 +231,7 @@ export function renderCustomAspectBar() {
     btn.setAttribute('data-action', 'setAspect');
     btn.setAttribute('data-arg', a.id);
     btn.setAttribute('data-action-stop', '');
-    btn.setAttribute('aria-label', 'Switch to ' + a.name + ' aspect (custom)');
+    btn.setAttribute('aria-label', 'Switch to ' + a.name + ' aspect (' + (a.module ? a.fn.toLowerCase() : 'custom') + ')');
     btn.setAttribute('aria-pressed', active === a.id ? 'true' : 'false');
     const sig = document.createElement('span');
     sig.className = 'aspect-sigil';

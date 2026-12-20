@@ -133,6 +133,7 @@ body.overlay-scroll-lock {
   body[data-aspect="eris"] { --asp: var(--asp-eris); }
   body[data-aspect="cassandra"] { --asp: var(--asp-cassandra); }
   body[data-aspect="lilith"] { --asp: var(--asp-lilith); }
+  body[data-aspect="brigid"] { --asp: var(--asp-brigid); }
 
   /* Per-aspect ambient background tile (Warframe-lite). */
   body[data-aspect="morrigan"] { --asp-bg-pattern: url("/layla-ui/assets/patterns/morrigan-circuits.svg"); }
@@ -141,6 +142,7 @@ body.overlay-scroll-lock {
   body[data-aspect="eris"] { --asp-bg-pattern: url("/layla-ui/assets/patterns/eris-chaos.svg"); }
   body[data-aspect="cassandra"] { --asp-bg-pattern: url("/layla-ui/assets/patterns/cassandra-threads.svg"); }
   body[data-aspect="lilith"] { --asp-bg-pattern: url("/layla-ui/assets/patterns/lilith-geometry.svg"); }
+  body[data-aspect="brigid"] { --asp-bg-pattern: url("/layla-ui/assets/patterns/brigid-forge.svg"); }
 
   body::before {
     content: "";
@@ -1437,6 +1439,7 @@ body.overlay-scroll-lock {
   .conv-asp-dot[data-asp="eris"] { background: var(--asp-eris); }
   .conv-asp-dot[data-asp="cassandra"] { background: var(--asp-cassandra); }
   .conv-asp-dot[data-asp="lilith"] { background: var(--asp-lilith); }
+  .conv-asp-dot[data-asp="brigid"] { background: var(--asp-brigid); }
   .conv-proj {
     font-size: 0.62rem;
     padding: 1px 6px;

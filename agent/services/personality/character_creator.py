@@ -19,18 +19,22 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-from typing import Any, Literal
+from typing import Any
 
 logger = logging.getLogger("layla.character")
 
 # ── Aspect IDs ───────────────────────────────────────────────────────────────
-AspectId = Literal["morrigan", "nyx", "echo", "eris", "cassandra", "lilith"]
-ALL_ASPECTS: tuple[AspectId, ...] = ("morrigan", "nyx", "echo", "eris", "cassandra", "lilith")
+# Live view of personalities/*.json: an added or removed aspect appears here without a code change.
+from services.personality.aspect_data import BuiltinAspectIds  # noqa: E402
+
+AspectId = str
+ALL_ASPECTS = BuiltinAspectIds()
 
 # ── Default profiles ─────────────────────────────────────────────────────────
 
-ASPECT_DEFAULTS: dict[str, dict[str, Any]] = {
+_TUNED_DEFAULTS: dict[str, dict[str, Any]] = {
     "morrigan": {
         "name": "Morrigan",
         "title": "The Blade",
@@ -181,7 +185,7 @@ VOICE_PARAMS: list[dict[str, Any]] = [
 
 # ── Titles (unlockable via maturity or usage milestones) ─────────────────────
 
-EARNABLE_TITLES: dict[str, list[dict[str, Any]]] = {
+_TUNED_TITLES: dict[str, list[dict[str, Any]]] = {
     "morrigan": [
         {"title": "The Blade", "condition": "default", "rank_req": 0},
         {"title": "Compiler of Ruin", "condition": "100 code fixes", "rank_req": 2},
@@ -223,6 +227,65 @@ EARNABLE_TITLES: dict[str, list[dict[str, Any]]] = {
 
 # ── Persistence ──────────────────────────────────────────────────────────────
 
+class _AspectTable(Mapping):
+    """Read-only {aspect_id: value} over every loaded aspect: the tuned entry when there is one, else
+    ``derive(aspect_id)`` from the aspect's JSON. Keys follow the loaded aspects (hot-swap safe)."""
+
+    def __init__(self, tuned: dict, derive) -> None:
+        self._tuned, self._derive = tuned, derive
+
+    def __getitem__(self, aspect_id: str):
+        if aspect_id in self._tuned:
+            return self._tuned[aspect_id]
+        if aspect_id in ALL_ASPECTS:
+            v = self._derive(aspect_id)
+            if v:
+                return v
+        raise KeyError(aspect_id)
+
+    def __iter__(self):
+        return iter([a for a in ALL_ASPECTS if a in self])
+
+    def __len__(self) -> int:
+        return len(list(iter(self)))
+
+    def __contains__(self, aspect_id: object) -> bool:
+        try:
+            self[str(aspect_id)]
+            return True
+        except KeyError:
+            return False
+
+
+def _defaults_for(aspect_id: str) -> dict[str, Any]:
+    """Profile defaults: the tuned entry above when there is one, else built from the aspect's JSON so an
+    added aspect has a working profile (name, title, sigil, colour, neutral sliders)."""
+    if aspect_id in _TUNED_DEFAULTS:
+        return _TUNED_DEFAULTS[aspect_id]
+    from services.personality.aspect_data import aspect_by_id
+
+    a = aspect_by_id(aspect_id) or {}
+    if not a:
+        return {}
+    color = str(a.get("color") or "#888888")
+    return {
+        "name": a.get("name") or aspect_id,
+        "title": a.get("title") or "",
+        "symbol": (a.get("deliberation_cue") or {}).get("sigil") or "·",
+        "tagline": a.get("role") or "",
+        "fn": a.get("ui_label") or "",
+        "color_primary": color,
+        "color_glow": color,
+        "voice_pitch": 1.0, "voice_speed": float(a.get("tts_speed") or 1.0), "voice_warmth": 0.5,
+        "voice_formality": 0.5,
+        "personality_aggression": 5, "personality_humor": 5, "personality_verbosity": 5,
+        "personality_curiosity": 5, "personality_bluntness": 5, "personality_empathy": 5,
+        "lore_origin": a.get("lore_seed") or "",
+        "lore_philosophy": (a.get("expertise_domains") or {}).get("philosophy") or "",
+        "unlocked": True,
+    }
+
+
 def _db_key(aspect_id: str, field: str) -> str:
     """Build the user_identity key for an aspect's custom field."""
     return f"char_{aspect_id}_{field}"
@@ -252,7 +315,7 @@ def save_aspect_customization(aspect_id: str, customizations: dict[str, Any]) ->
 
 
 def all_aspect_ids() -> list[str]:
-    """The 6 built-ins plus any user-created custom aspects (BL-092). Built-ins always first."""
+    """The built-ins plus any user-created custom aspects (BL-092). Built-ins always first."""
     try:
         from services.personality.custom_aspects import custom_aspect_ids
         return list(ALL_ASPECTS) + [a for a in custom_aspect_ids() if a not in ALL_ASPECTS]
@@ -274,9 +337,9 @@ def load_aspect_profile(aspect_id: str) -> dict[str, Any]:
             cust = None
         if not cust:
             return {"ok": False, "error": f"Unknown aspect: {aspect_id}"}
-        defaults = apply_overrides(dict(ASPECT_DEFAULTS.get(cust.get("base_aspect") or "morrigan", {})), cust)
+        defaults = apply_overrides(dict(_defaults_for(cust.get("base_aspect") or "morrigan")), cust)
     else:
-        defaults = dict(ASPECT_DEFAULTS.get(aspect_id, {}))
+        defaults = dict(_defaults_for(aspect_id))
 
     try:
         from layla.memory.db import get_all_user_identity
@@ -302,7 +365,7 @@ def load_aspect_profile(aspect_id: str) -> dict[str, Any]:
 
 
 def load_all_profiles() -> dict[str, dict[str, Any]]:
-    """Load profiles for all 6 aspects."""
+    """Load profiles for every built-in aspect."""
     return {aid: load_aspect_profile(aid) for aid in ALL_ASPECTS}
 
 
@@ -385,9 +448,23 @@ def personality_to_prompt_hints(aspect_id: str) -> list[str]:
 
 # ── Available titles for current maturity rank ───────────────────────────────
 
+def _json_titles(aspect_id: str) -> list[dict[str, Any]]:
+    from services.personality.aspect_data import aspect_value
+
+    t = aspect_value(aspect_id, "earnable_titles", default=None)
+    if isinstance(t, list) and t:
+        return [x for x in t if isinstance(x, dict)]
+    title = aspect_value(aspect_id, "title", default="")
+    return [{"title": title, "condition": "default", "rank_req": 0}] if title else []
+
+
+ASPECT_DEFAULTS = _AspectTable(_TUNED_DEFAULTS, _defaults_for)
+EARNABLE_TITLES = _AspectTable(_TUNED_TITLES, _json_titles)
+
+
 def get_available_titles(aspect_id: str, current_rank: int = 0) -> list[dict[str, Any]]:
     """Return titles available at the operator's current maturity rank."""
-    titles = EARNABLE_TITLES.get(aspect_id, [])
+    titles = EARNABLE_TITLES.get(aspect_id) or []
     return [t for t in titles if t.get("rank_req", 0) <= current_rank]
 
 

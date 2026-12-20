@@ -1,7 +1,7 @@
 ---
 priority: support
 domain: embedded
-aspect: morrigan
+aspect: brigid
 summary: DC/servo/stepper differences, H-bridge/stepper drivers, PWM speed, encoder closed-loop, PID tuning, power budget.
 ---
 
