@@ -142,6 +142,7 @@ import * as macros from './components/macros.js';
 import * as automation from './components/automation.js';
 import * as manual from './components/manual.js';
 import * as toolLocks from './components/tool-locks.js';
+import * as goals from './components/goals.js';
 
 // Phase 2 batch 11 (core orchestrator — must be last)
 import * as app from './components/app.js';
@@ -679,6 +680,7 @@ function init() {
     { id: 'automation', group: 'Go to', label: 'Automation rules', keywords: ['automation', 'rule', 'trigger', 'when', 'schedule', 'watch', 'event', 'commit'], run: () => automation.openAutomation() },
     { id: 'manual', group: 'Go to', label: 'How you work (operating manual)', keywords: ['manual', 'operating', 'habits', 'preferences', 'notes', 'about me', 'workflow'], run: () => manual.openManual() },
     { id: 'tool-locks', group: 'Go to', label: 'Reserved tools (per aspect)', keywords: ['lock', 'reserve', 'aspect', 'tools', 'permissions', 'only'], run: () => toolLocks.openToolLocks() },
+    { id: 'goals', group: 'Go to', label: 'Goals', keywords: ['goal', 'progress', 'resume', 'stalled', 'milestone'], run: () => goals.openGoals() },
   ];
   commandPalette.initCommandPalette(buildPaletteCommands());
   // The custom-aspect roster arrives asynchronously (and changes when one is created or deleted),
@@ -763,6 +765,8 @@ function init() {
     closeManual: manual.closeManual,
     openToolLocks: toolLocks.openToolLocks,
     closeToolLocks: toolLocks.closeToolLocks,
+    openGoals: goals.openGoals,
+    closeGoals: goals.closeGoals,
   });
 
   // Apply timeout config from health response

@@ -344,6 +344,7 @@ header .title { color: var(--text); font-weight: 700; }
   background: transparent;
   border-bottom: 1px solid var(--border);
   padding: var(--sp-2) var(--sp-3);
+  flex-wrap: wrap;  /* below ~1210px one row is wider than the page and cut the right-hand buttons off */
 }
 
 /* Aspect badge — a quiet chip that carries the active accent */
@@ -1472,6 +1473,7 @@ button.cmdp-esc { background: none; cursor: pointer; }
 .mac-res.is-err { color: var(--danger); }
 .auto-fields { display: contents; }
 .mac-params .setup-btn { align-self: flex-end; }
+.mac-params .mac-run { margin-left: 0; align-self: flex-end; padding-bottom: 6px; }
 
 /* W2 — Obsidian diff preview (BL-053) */
 .obs-diff { margin-top: 6px; }

@@ -225,9 +225,9 @@
       "read_file": 1.05
     },
     "boost": [
-      "web_search",
+      "ddg_search",
       "fetch_url",
-      "brainstorm"
+      "wiki_search"
     ],
     "suppress": []
   },

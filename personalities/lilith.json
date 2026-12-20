@@ -252,7 +252,7 @@
       "search_memories"
     ],
     "suppress": [
-      "run_shell",
+      "shell",
       "run_python",
       "write_file"
     ]

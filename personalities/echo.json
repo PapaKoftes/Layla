@@ -222,10 +222,10 @@
     },
     "boost": [
       "search_memories",
-      "save_learning"
+      "save_note"
     ],
     "suppress": [
-      "run_shell"
+      "shell"
     ]
   },
   "order": 3

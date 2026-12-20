@@ -39,6 +39,8 @@ Models the bundled llama-cpp-python cannot load (Qwen4) run in a separate engine
 - **A question inside one field is no longer debated.** It took five model calls and 9 s; now the expert answers alone, and debates stay for questions that are contested.
 - **Choosing an approach for hard tasks had no effect**: whatever the model picked, 'reasoning first' was used. The choice now counts and takes one model call instead of two.
 - **Self-reflection works again, as an option.** The switch had done nothing since a refactor in May. Turned on, Layla checks longer answers that used no tools and adds what she doubts as a labelled second look. It is off by default: in testing it found real mistakes but was sometimes wrong itself.
+- **Goals get a screen.** Add goals, note progress, and finish, pause, resume or drop them.
+- **Fixed: aspects preferred tools that do not exist**, and the top bar cut off its right-hand buttons in windows narrower than about 1210 px.
 - **Tools can be reserved for certain aspects.** `aspect_tool_locks` (or `PUT /aspects/tool-locks`) keeps a tool, a group or a feature to the aspects you name. Set it under "Reserved tools". Nothing is locked by default.
 - **Fixed: a scheduled task could skip approval.** `schedule_task` ran any tool by name, so a tool that asks for approval could be run through it without asking. Such tools, and tools you denied, can no longer be scheduled.
 - **Two features get a screen.** "Automation rules" (when this happens, do that) and "How you work" (what Layla keeps in mind about you) existed only as an API.

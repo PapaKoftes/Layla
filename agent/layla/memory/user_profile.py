@@ -429,6 +429,14 @@ def get_active_goals(project_id: str = "") -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def get_paused_goals() -> list[dict]:
+    """Paused goals, most recently touched first: without a list a paused goal could never be resumed."""
+    migrate()
+    with _conn() as db:
+        rows = db.execute("SELECT * FROM goals WHERE status='paused' ORDER BY updated_at DESC LIMIT 20").fetchall()
+    return [dict(r) for r in rows]
+
+
 # ── aspect memories ────────────────────────────────────────────────────────
 
 def save_aspect_memory(aspect_id: str, content: str) -> None:

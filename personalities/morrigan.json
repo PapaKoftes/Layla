@@ -252,8 +252,8 @@
       "read_file": 1.05
     },
     "boost": [
-      "create_plan",
-      "execute_plan",
+      "tool_chain_plan",
+      "search_codebase",
       "list_dir"
     ],
     "suppress": []

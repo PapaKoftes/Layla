@@ -10,6 +10,7 @@ of the autonomous_run path to confirm the original text is preserved.
 """
 from __future__ import annotations
 
+import contextvars
 import sys
 from pathlib import Path
 
@@ -20,6 +21,15 @@ if str(AGENT_DIR) not in sys.path:
     sys.path.insert(0, str(AGENT_DIR))
 
 
+def _in_fresh_context(test):
+    """Run the test in an empty context: an earlier test's turn may have left its goal in this one."""
+    def run():
+        contextvars.Context().run(test)
+    run.__name__ = test.__name__
+    return run
+
+
+@_in_fresh_context
 def test_contextvars_default_empty():
     """Before any run, accessors return empty strings (no leak across tests)."""
     import agent_loop
@@ -28,6 +38,7 @@ def test_contextvars_default_empty():
     assert agent_loop.get_last_goal_optimized() == ""
 
 
+@_in_fresh_context
 def test_contextvars_set_and_reset():
     """The contextvars can be set and reset cleanly."""
     import agent_loop

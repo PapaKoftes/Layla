@@ -91,3 +91,34 @@ def test_a_tool_can_be_reserved_for_an_aspect_and_released(page: Page, base_url:
     row.locator(".mac-del").click()
     expect(row).to_have_count(0)
     assert _get(f"{base_url}/aspects/tool-locks")["locks"] == {}
+
+
+def test_a_goal_can_be_moved_paused_resumed_and_finished(page: Page, base_url: str) -> None:
+    panel = _open(page, base_url, "sidebar-group-work", "openGoals", "#goals")
+    panel.locator('[name="title"]').fill("e2e <i>shelf</i>")
+    panel.get_by_role("button", name="Add goal").click()
+    row = panel.locator("[data-goal]", has_text="e2e <i>shelf</i>")
+    row.locator('[name="pct"]').fill("40")
+    row.locator('[name="note"]').fill("cut the sides")
+    row.get_by_role("button", name="Update").click()
+    expect(row).to_contain_text("40% · on track")
+    expect(row).to_contain_text("Last note: cut the sides")
+    row.get_by_role("button", name="Pause").click()
+    expect(row).to_contain_text("paused")
+    row.get_by_role("button", name="Resume").click()
+    expect(row).to_contain_text("40% · on track")
+    row.get_by_role("button", name="Done").click()
+    expect(row).to_have_count(0)
+    got = _get(f"{base_url}/goals")
+    assert "e2e <i>shelf</i>" not in [g["title"] for g in got["goals"] + got["paused"]]
+
+
+@pytest.mark.parametrize("width", [800, 1024, 1211, 1440])
+def test_the_page_is_never_wider_than_the_window(page: Page, base_url: str, width: int) -> None:
+    _dismiss_wizard(page)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(f"{base_url}/ui", wait_until="load", timeout=90000)
+    expect(page.locator("#msg-input")).to_be_visible(timeout=45000)
+    assert page.evaluate("document.documentElement.scrollWidth") <= width
+    box = page.locator('.topbar [data-action="toggleRightPanel"]').bounding_box()
+    assert box and box["x"] + box["width"] <= width

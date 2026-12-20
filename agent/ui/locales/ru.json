@@ -52,6 +52,7 @@
     "automation": "Правила автоматизации",
     "manual": "Как вы работаете",
     "tool_locks": "Закреплённые инструменты",
+    "goals": "Цели",
     "background_tasks": "Background tasks",
     "knowledge_base": "Knowledge base",
     "knowledge_graph": "Knowledge graph",
