@@ -38,6 +38,7 @@ Models the bundled llama-cpp-python cannot load (Qwen4) run in a separate engine
 - **Follow-up questions keep their expert.** 'And which of them is faster?' was routed without the message before it and could jump to another aspect.
 - **A question inside one field is no longer debated.** It took five model calls and 9 s; now the expert answers alone, and debates stay for questions that are contested.
 - **Choosing an approach for hard tasks had no effect**: whatever the model picked, 'reasoning first' was used. The choice now counts and takes one model call instead of two.
+- **Settings that did nothing.** `force_full_pipeline`, `planning_outcome_bias_enabled`, `run_budget_summary_log_enabled` and `ui_theme_preset` now work. Thirteen others never had a feature behind them and are gone; a test keeps new ones from creeping in.
 - **The header named the wrong model.** With the managed model server it showed the unused GGUF file; `/health` now reports the model that answers.
 - **Web search failed at random.** The default region made the search library call a Wikipedia address that does not exist, and that error could fail the whole search. It now uses a valid region and tries once more if every engine it picked fails.
 - **Every ordinary G-code program failed validation.** The check read the standard first line `G21` (millimetres) as a `G2` arc with no feed rate, and `M30` (program end) as `M3` (spindle on). It now reads G-code words, so `validate_fabrication_bundle` and `cam_build_machine_intent` accept normal programs, and real problems are still caught.

@@ -86,7 +86,6 @@ See `agent/runtime_config.example.json`:
 
 - `engineering_pipeline_enabled` (default `false`)
 - `engineering_pipeline_default_mode` (`chat` | `plan` | `execute`)
-- `engineering_pipeline_max_clarify_rounds`
 - `engineering_pipeline_validator_max_retries`
 
 ---

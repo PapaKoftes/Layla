@@ -43,8 +43,18 @@ export function laylaNotifyStreamPhase(row, uxKey) {
 }
 
 // ── UI timeouts from health endpoint ──────────────────────────────────────────
+/** The operator's ui_theme_preset, for a browser in which no theme has been picked yet. */
+function _applyThemePreset(d) {
+  try {
+    var preset = String((d.effective_limits || {}).ui_theme_preset || '').toLowerCase();
+    if (preset === 'gothic') preset = 'dark';
+    if (preset && !localStorage.getItem('layla_theme') && window.laylaApplyTheme) window.laylaApplyTheme(preset);
+  } catch (_e) { console.debug('theme preset:', _e); }
+}
+
 export function laylaApplyUiTimeoutsFromHealth(d) {
   if (!d) return;
+  _applyThemePreset(d);
   try {
     var lim = d.effective_limits || {};
     var ec = d.effective_config || {};

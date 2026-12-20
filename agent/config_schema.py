@@ -79,11 +79,6 @@ EDITABLE_SCHEMA: list[dict[str, Any]] = [
     # hand-editing runtime_config.json — could switch them on. Four had no writer at all. Rank
     # was never meant to gate features (it is a familiarity display), so the overlay is gone and
     # these are ordinary settings. They are OFF by default and stay off until asked for here.
-    #
-    # NOT LISTED, DELIBERATELY: `autonomous_research_mode`. It has a default and had a rank-3
-    # gate, but nothing in the repo READS it (maturity_engine:389 already recorded this when it
-    # dropped the matching unlock row). A switch for an inert key is a fake control, which is the
-    # same defect as a fake gate. Wire a reader first, then add it here.
     {
         "key": "inline_initiative_enabled",
         "type": "boolean",
@@ -291,8 +286,9 @@ EDITABLE_SCHEMA: list[dict[str, Any]] = [
         "key": "ui_theme_preset",
         "type": "string",
         "category": "core",
+        "options": ["", "dark", "light", "obsidian", "ivory", "amber", "aspectual"],
         "default": "",
-        "hint": "Optional UI theme preset (applied on load). Leave blank for default.",
+        "hint": "Theme for a browser in which none has been picked yet. A theme picked in the UI wins.",
     },
     {
         "key": "wizard_complete",

@@ -241,6 +241,10 @@ def quick_reply_for_trivial_turn(goal: str) -> str:
     g = (goal or "").strip()
     if not g:
         return ""
+    import runtime_safety
+
+    if runtime_safety.load_config().get("force_full_pipeline", False):  # debugging: every turn runs the whole loop
+        return ""
     gl = g.lower()
     if gl.startswith("reply exactly "):
         exact = g[len("reply exactly "):].strip().strip("\"'`")

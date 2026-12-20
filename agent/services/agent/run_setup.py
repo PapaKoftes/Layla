@@ -127,6 +127,20 @@ def setup_autonomous_run(
 
     def _emit_run_telemetry(st: dict, success: bool) -> None:
         try:
+            if runtime_safety.load_config().get("run_budget_summary_log_enabled", True):
+                from services.observability import log_run_budget_summary
+
+                st["run_budget_summary"] = {
+                    "duration_ms": round(max(0.0, (time.time() - _run_t0) * 1000.0)),
+                    "tool_calls": int(st.get("tool_calls") or 0),
+                    "steps": len(st.get("steps") or []),
+                    "reasoning_mode": str(st.get("reasoning_mode") or "light"),
+                    "status": "ok" if success else "error",
+                }
+                log_run_budget_summary(**st["run_budget_summary"])
+        except Exception as _bs_e:
+            logger.debug("run budget summary skipped: %s", _bs_e)
+        try:
             _cfg_t = runtime_safety.load_config()
             if not _cfg_t.get("telemetry_enabled", True):
                 return

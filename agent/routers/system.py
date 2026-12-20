@@ -394,6 +394,7 @@ def health(request: Request):
             "ui_agent_stream_timeout_seconds": cfg.get("ui_agent_stream_timeout_seconds"),
             "ui_agent_json_timeout_seconds": cfg.get("ui_agent_json_timeout_seconds"),
             "ui_stalled_silence_ms": cfg.get("ui_stalled_silence_ms"),
+            "ui_theme_preset": str(cfg.get("ui_theme_preset") or ""),
         }
         # Hardware-adaptive optimization: which tier was detected + applied (or null if opted out).
         payload["auto_tune"] = {

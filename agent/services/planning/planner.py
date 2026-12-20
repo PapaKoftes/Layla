@@ -203,6 +203,8 @@ def build_planning_bias_prompt(
     preferred_strategy: str | None = None,
 ) -> str:
     """Prior-turn evaluation + recent tool failures + persona + toolchain hint for create_plan."""
+    if not (cfg or {}).get("planning_outcome_bias_enabled", True):
+        return ""
     parts: list[str] = []
     try:
         from services.infrastructure.session_context import get_or_create_session

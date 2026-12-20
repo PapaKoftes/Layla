@@ -511,10 +511,8 @@ def sync_create_and_run_mission(body: dict) -> dict:
 APPEARANCE_KEYS = (
     "ui_avatar_seed",
     "ui_avatar_style",
-    "ui_tts_rate",
     "chat_lite_mode",
     "ui_decision_trace_enabled",
-    "ui_appearance_json",
     "ui_font_size",        # BL-335: the text-size accessibility control
     "ui_animation_level",  # BL-335
 )

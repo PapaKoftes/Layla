@@ -654,7 +654,6 @@ def load_config() -> dict:
             # A new aspect with fields of expertise gets a knowledge base researched on the web.
             "aspect_knowledge_research_enabled": True,
             "initiative_ledger_enabled": True,
-            "initiative_escalation_after_ignores": 4,
             "in_loop_plan_governance_enabled": True,
             "in_loop_plan_default_max_retries": 1,
             "plan_governance_require_nonempty_step_tools": False,
@@ -744,9 +743,7 @@ def load_config() -> dict:
             "http_cache_max_entries": 200,
             "inference_fallback_urls": [],
             "image_model": None,
-            "image_generation_model": None,
             "markdown_skills_dir": None,
-            "markdown_skills_watch": False,
             "browser_default_profile": "default",
             "browser_profiles": {},
             "browser_persistent_profiles": False,
@@ -767,8 +764,6 @@ def load_config() -> dict:
             "autonomous_mode": False,
             "autonomous_max_steps": 50,
             "autonomous_timeout_seconds": 60,
-            "autonomous_max_subagents": 3,
-            "autonomous_research_mode": False,
             "autonomous_allow_network": False,
             "autonomous_tool_allowlist": [
                 "read_file",
@@ -1057,7 +1052,6 @@ def load_config() -> dict:
             "deliberation_min_length": 100,
             "engineering_pipeline_enabled": False,
             "engineering_pipeline_default_mode": "chat",
-            "engineering_pipeline_max_clarify_rounds": 3,
             "engineering_pipeline_validator_max_retries": 1,
             "spotify_client_id": None,
             "spotify_client_secret": None,
@@ -1297,7 +1291,7 @@ def load_config() -> dict:
 
 
 # The keys that used to live here as MATURITY_GATED_KEYS — inline_initiative_enabled,
-# initiative_engine_enabled, autonomous_research_mode, autonomous_mode,
+# initiative_engine_enabled, autonomous_mode,
 # initiative_project_proposals_enabled, autonomy_optimizer_enabled — are now plain settings
 # owned by config_schema.EDITABLE_SCHEMA. Nothing in this module overrides them; whatever the
 # operator's config says is what load_config returns.
