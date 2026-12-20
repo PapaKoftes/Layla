@@ -372,19 +372,22 @@ def add_goal(title: str, description: str = "", project_id: str = "") -> str:
     return gid
 
 
-def add_goal_progress(goal_id: str, note: str = "", progress_pct: float = 0) -> None:
-    """Record progress on a goal."""
+def add_goal_progress(goal_id: str, note: str = "", progress_pct: float = 0) -> bool:
+    """Record progress on a goal. False when there is no such goal."""
     if not goal_id:
-        return
+        return False
     migrate()
     now = utcnow().isoformat()
     with _conn() as db:
+        if db.execute("SELECT 1 FROM goals WHERE id=?", (goal_id,)).fetchone() is None:
+            return False
         db.execute(
             "INSERT INTO goal_progress (goal_id, note, progress_pct, created_at) VALUES (?,?,?,?)",
             (goal_id, (note or "")[:500], max(0, min(100, float(progress_pct))), now),
         )
         db.execute("UPDATE goals SET updated_at=? WHERE id=?", (now, goal_id))
         db.commit()
+    return True
 
 
 def get_goal_progress(goal_id: str) -> list[dict]:
@@ -400,15 +403,19 @@ def get_goal_progress(goal_id: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def set_goal_status(goal_id: str, status: str) -> None:
-    """Update a goal's status (active|done|paused|dropped)."""
-    if not goal_id:
-        return
+GOAL_STATUSES = ("active", "done", "paused", "dropped")
+
+
+def set_goal_status(goal_id: str, status: str) -> bool:
+    """Update a goal's status (one of GOAL_STATUSES). False when nothing was changed."""
+    if not goal_id or status not in GOAL_STATUSES:
+        return False
     migrate()
     with _conn() as db:
-        db.execute("UPDATE goals SET status=?, updated_at=? WHERE id=?",
-                   (status, utcnow().isoformat(), goal_id))
+        cur = db.execute("UPDATE goals SET status=?, updated_at=? WHERE id=?",
+                         (status, utcnow().isoformat(), goal_id))
         db.commit()
+        return cur.rowcount > 0
 
 
 def get_active_goals(project_id: str = "") -> list[dict]:

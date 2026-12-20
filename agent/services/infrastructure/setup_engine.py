@@ -245,6 +245,3 @@ def load_existing() -> dict:
     return {}
 
 
-def save_config(cfg: dict) -> None:
-    _rs.atomic_write_config(cfg)
-

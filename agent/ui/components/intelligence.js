@@ -107,7 +107,7 @@ async function _load() {
     const c = goals.counts || {};
     const body2 = gs.length
       ? gs.slice(0, 5).map((g) => '<div style="margin-bottom:2px">• ' + _esc(g.goal || g.title || g.description || g.text || "") +
-          (g.progress != null ? ' <span style="color:var(--text-dim)">(' + _esc(g.progress) + "%)</span>" : "") + "</div>").join("")
+          (g.progress_pct != null ? ' <span style="color:var(--text-dim)">(' + _esc(Math.round(g.progress_pct)) + "%)</span>" : "") + "</div>").join("")
       : '<div class="sysdiag-muted">' + _esc(T("intel.goals.empty", "No active goals. Tell Layla what you're working toward.")) + "</div>";
     cards.push(_card(T("intel.card.goals", "Goals"), "⌖", '<div style="font-size:0.7rem;color:var(--text)">' + body2 + "</div>" +
       (c.total ? '<div style="font-size:0.6rem;color:var(--text-dim);margin-top:4px">' + _esc(c.on_track || 0) + " " + _esc(T("intel.goals.ontrack", "on track")) + " · " + _esc(c.stalled || 0) + " " + _esc(T("intel.goals.stalled", "stalled")) + "</div>" : "")));
@@ -139,7 +139,7 @@ async function _load() {
   if (decisions) {
     const ds = decisions.decisions || [];
     const body2 = ds.length
-      ? ds.slice(0, 5).map((d) => '<div style="margin-bottom:2px">• ' + _esc(d.decision || d.title || d.summary || d.content || "") + "</div>").join("")
+      ? ds.slice(0, 5).map((d) => '<div style="margin-bottom:2px">• ' + _esc([d.goal, d.chosen_name || d.chosen].filter(Boolean).join(" → ")) + "</div>").join("")
       : '<div class="sysdiag-muted">' + _esc(T("intel.decisions.empty", "No recorded decisions yet.")) + "</div>";
     cards.push(_card(T("intel.card.decisions", "Decisions"), "⚖", '<div style="font-size:0.68rem;color:var(--text)">' + body2 + "</div>"));
   }

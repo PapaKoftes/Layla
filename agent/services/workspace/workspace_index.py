@@ -415,32 +415,6 @@ def get_workspace_dependency_context(query: str, workspace_root: str | Path = ""
     return header + "\n".join(relevant[:15])[:max_chars]
 
 
-def search_workspace(query: str, workspace_root: str | Path = "", k: int = 5) -> list[dict]:
-    """Semantic search over indexed workspace. Returns list of {text, source}."""
-    coll = _get_collection()
-    if coll is None:
-        return []
-    try:
-        from services.llm.embedding_service import embed_text
-
-        qvec = embed_text(query)
-        res = coll.query(
-            query_embeddings=[qvec.tolist()],
-            n_results=min(k, coll.count()),
-            include=["documents", "metadatas"],
-        )
-        docs = (res.get("documents") or [[]])[0]
-        metas = (res.get("metadatas") or [[]])[0]
-        out = []
-        for i, doc in enumerate(docs):
-            meta = metas[i] if i < len(metas) else {}
-            out.append({"text": doc or "", "source": meta.get("source", "")})
-        return out
-    except Exception as e:
-        logger.debug("search_workspace failed: %s", e)
-        return []
-
-
 _INVALIDATE_SKIP = frozenset({".git", "__pycache__", "node_modules", ".layla", "chroma_db", ".mypy_cache", ".venv", "venv"})
 _EXTENSIONS_TRACKED = frozenset({".py", ".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".cfg", ".ts", ".js", ".tsx", ".jsx", ".rs", ".go"})
 
