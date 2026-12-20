@@ -51,6 +51,7 @@
     "macros": "Macros / workflows",
     "automation": "Правила автоматизации",
     "manual": "Как вы работаете",
+    "tool_locks": "Закреплённые инструменты",
     "background_tasks": "Background tasks",
     "knowledge_base": "Knowledge base",
     "knowledge_graph": "Knowledge graph",

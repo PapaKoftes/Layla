@@ -42,6 +42,24 @@ def get_tools_for_goal(
     tools_registry: dict,
     valid_tools_all: frozenset,
 ) -> frozenset:
+    """Tool names for this turn, minus those locked to other aspects (also when routing failed and all are offered)."""
+    import runtime_safety
+    from services.tools.aspect_locks import locked_tools
+
+    names = _route_tools_for_goal(goal, context=context, workspace_root=workspace_root, state=state,
+                                  tools_registry=tools_registry, valid_tools_all=valid_tools_all)
+    return names - locked_tools(str((state or {}).get("aspect") or ""), tools_registry, runtime_safety.load_config()).keys()
+
+
+def _route_tools_for_goal(
+    goal: str,
+    *,
+    context: str = "",
+    workspace_root: str = "",
+    state: dict | None = None,
+    tools_registry: dict,
+    valid_tools_all: frozenset,
+) -> frozenset:
     """
     Return tool names for this turn.  Applies the optional tool_policy
     (profile, tools_allow/deny, groups) then intent-based subset when

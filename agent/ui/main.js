@@ -141,6 +141,7 @@ import * as tutor from './components/tutor.js';
 import * as macros from './components/macros.js';
 import * as automation from './components/automation.js';
 import * as manual from './components/manual.js';
+import * as toolLocks from './components/tool-locks.js';
 
 // Phase 2 batch 11 (core orchestrator — must be last)
 import * as app from './components/app.js';
@@ -677,6 +678,7 @@ function init() {
     { id: 'macros', group: 'Go to', label: 'Macros / workflows', keywords: ['macro', 'workflow', 'replay', 'record', 'automation', 'routine', 'repeat'], run: () => macros.openMacros() },
     { id: 'automation', group: 'Go to', label: 'Automation rules', keywords: ['automation', 'rule', 'trigger', 'when', 'schedule', 'watch', 'event', 'commit'], run: () => automation.openAutomation() },
     { id: 'manual', group: 'Go to', label: 'How you work (operating manual)', keywords: ['manual', 'operating', 'habits', 'preferences', 'notes', 'about me', 'workflow'], run: () => manual.openManual() },
+    { id: 'tool-locks', group: 'Go to', label: 'Reserved tools (per aspect)', keywords: ['lock', 'reserve', 'aspect', 'tools', 'permissions', 'only'], run: () => toolLocks.openToolLocks() },
   ];
   commandPalette.initCommandPalette(buildPaletteCommands());
   // The custom-aspect roster arrives asynchronously (and changes when one is created or deleted),
@@ -759,6 +761,8 @@ function init() {
     closeAutomation: automation.closeAutomation,
     openManual: manual.openManual,
     closeManual: manual.closeManual,
+    openToolLocks: toolLocks.openToolLocks,
+    closeToolLocks: toolLocks.closeToolLocks,
   });
 
   // Apply timeout config from health response

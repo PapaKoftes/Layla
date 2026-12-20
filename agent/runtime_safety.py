@@ -731,6 +731,8 @@ def load_config() -> dict:
             "tools_profile": "full",
             "tools_allow": [],
             "tools_deny": [],
+            # Tools only certain aspects may use: {"generate_gcode": ["brigid"]}. See services/tools/aspect_locks.py.
+            "aspect_tool_locks": {},
             "tool_groups": {},
             "tools_by_provider": {},
             "tool_loop_detection_enabled": True,

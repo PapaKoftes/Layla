@@ -51,6 +51,7 @@
     "macros": "Macros / workflows",
     "automation": "自动化规则",
     "manual": "你的工作方式",
+    "tool_locks": "专用工具",
     "background_tasks": "Background tasks",
     "knowledge_base": "Knowledge base",
     "knowledge_graph": "Knowledge graph",

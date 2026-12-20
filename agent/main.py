@@ -62,7 +62,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from agent_loop import _is_junk_reply, _quick_reply_for_trivial_turn, autonomous_run, stream_reason
@@ -1458,7 +1458,14 @@ async def remote_rate_limit_middleware(request: Request, call_next):
 @app.middleware("http")
 async def trace_id_middleware(request: Request, call_next):
     """Optional: add X-Trace-Id to responses for debugging. Propagate from request or generate new."""
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except RuntimeError as e:
+        # The browser left before the reply started (a font still loading as the page closes). This is the outermost
+        # middleware, so it is the one place to end such a request without logging a server error.
+        if str(e) == "No response returned." and await request.is_disconnected():
+            return Response(status_code=499)
+        raise
     try:
         import runtime_safety
         cfg = runtime_safety.load_config()

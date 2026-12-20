@@ -51,6 +51,7 @@
     "macros": "Macros / flujos",
     "automation": "Reglas de automatización",
     "manual": "Cómo trabajas",
+    "tool_locks": "Herramientas reservadas",
     "background_tasks": "Tareas en segundo plano",
     "knowledge_base": "Base de conocimiento",
     "knowledge_graph": "Grafo de conocimiento",

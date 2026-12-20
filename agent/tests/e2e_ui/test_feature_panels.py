@@ -73,3 +73,21 @@ def test_a_note_about_how_you_work_reaches_what_layla_is_told(page: Page, base_u
     row.locator(".mac-del").click()
     expect(row).to_have_count(0)
     assert "e2e prefers" not in _get(f"{base_url}/manual/summary")["summary"]
+
+
+def test_a_tool_can_be_reserved_for_an_aspect_and_released(page: Page, base_url: str) -> None:
+    panel = _open(page, base_url, "sidebar-group-layla", "openToolLocks", "#tool-locks")
+    panel.locator('[name="token"]').fill("no_such_tool")
+    panel.get_by_role("button", name="Reserve").click()
+    expect(panel.locator(".sysdiag-err")).to_have_text("Choose who may use it.")
+    panel.get_by_label("Brigid").check()
+    panel.get_by_role("button", name="Reserve").click()
+    expect(panel.locator(".sysdiag-err")).to_contain_text("no such tool")
+    panel.locator('[name="token"]').fill("generate_gcode")
+    panel.get_by_role("button", name="Reserve").click()
+    row = panel.locator('[data-lock="generate_gcode"]')
+    expect(row).to_contain_text("Only Brigid · 1 tool")
+    assert _get(f"{base_url}/aspects/tool-locks")["locks"] == {"generate_gcode": ["brigid"]}
+    row.locator(".mac-del").click()
+    expect(row).to_have_count(0)
+    assert _get(f"{base_url}/aspects/tool-locks")["locks"] == {}

@@ -51,6 +51,7 @@
     "macros": "Macros / workflows",
     "automation": "قواعد الأتمتة",
     "manual": "طريقة عملك",
+    "tool_locks": "أدوات محجوزة",
     "background_tasks": "Background tasks",
     "knowledge_base": "Knowledge base",
     "knowledge_graph": "Knowledge graph",

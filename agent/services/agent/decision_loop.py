@@ -605,6 +605,7 @@ def _run_concurrent_batch(
     from services.safety.agent_safety import (
         maybe_step_tool_allowlist_refusal as _maybe_step_tool_allowlist_refusal,
     )
+    from services.tools.aspect_locks import lock_refusal as _lock_refusal
 
     _batch_tools_check = [intent] + [str(bt.get("tool") or "") for bt in _extra_batch]
     _blocked_bt = None
@@ -615,7 +616,7 @@ def _run_concurrent_batch(
         if _pbx:
             _blocked_bt = (_tcheck, _pbx)
             break
-        _alx = _maybe_step_tool_allowlist_refusal(_tcheck, cfg)
+        _alx = _maybe_step_tool_allowlist_refusal(_tcheck, cfg) or _lock_refusal(_tcheck, state, cfg)
         if _alx:
             _blocked_bt = (_tcheck, _alx)
             break

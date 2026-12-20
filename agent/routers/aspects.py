@@ -13,6 +13,47 @@ import orchestrator
 router = APIRouter(tags=["aspects"])
 
 
+# Declared before /aspects/{aspect_id}, which would otherwise take "tool-locks" for an aspect.
+@router.get("/aspects/tool-locks")
+def get_tool_locks():
+    """Which tools are reserved for which aspects, how many tools each lock covers, and what can be reserved."""
+    import runtime_safety
+    from layla.tools.registry import TOOLS
+    from services.personality.character_creator import all_aspect_ids, load_aspect_profile
+    from services.tools.aspect_locks import expand_lock, lock_choices
+
+    cfg = runtime_safety.load_config()
+    locks = cfg.get("aspect_tool_locks") or {}
+    return {"ok": True, "locks": locks, "tools": {t: len(expand_lock(t, TOOLS, cfg)) for t in locks},
+            "choices": lock_choices(TOOLS, cfg),
+            "aspects": [{"id": a, "name": load_aspect_profile(a).get("name") or a} for a in all_aspect_ids()]}
+
+
+@router.put("/aspects/tool-locks")
+def put_tool_locks(body: dict):
+    """Replace all locks: {"locks": {"generate_gcode": ["brigid"], "group:web": ["nyx", "eris"]}}."""
+    import runtime_safety
+    from layla.tools.registry import TOOLS
+    from services.personality.character_creator import all_aspect_ids
+    from services.tools.aspect_locks import expand_lock
+
+    raw = body.get("locks")
+    if not isinstance(raw, dict):
+        return JSONResponse({"ok": False, "error": "locks must be an object"}, status_code=400)
+    cfg, known, locks, problems = runtime_safety.load_config(), set(all_aspect_ids()), {}, []
+    for token, owners in raw.items():
+        ids = [str(a).strip().lower() for a in (owners if isinstance(owners, list) else [owners]) if str(a).strip()]
+        if not expand_lock(token, TOOLS, cfg):
+            problems.append(f"{token}: no such tool, group or feature")
+        elif not ids or set(ids) - known:
+            problems.append(f"{token}: unknown aspect {', '.join(sorted(set(ids) - known)) or '(none given)'}")
+        locks[token] = ids
+    if problems:
+        return JSONResponse({"ok": False, "error": "; ".join(problems)}, status_code=400)
+    runtime_safety.save_config_keys({"aspect_tool_locks": locks}, editable_only=False, clamp=False)
+    return {"ok": True, "locks": locks}
+
+
 @router.get("/aspects/{aspect_id}")
 def get_aspect(aspect_id: str):
     aid = (aspect_id or "").strip().lower()
