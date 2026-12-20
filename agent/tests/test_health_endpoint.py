@@ -93,3 +93,39 @@ def test_setup_download_rejects_invalid_filename():
     )
     assert r.status_code == 200
     assert "Invalid filename" in r.text or '"error"' in r.text
+
+
+@pytest.mark.parametrize("extra, name, present", [
+    ({"model_server_enabled": True, "llama_server_url": "http://127.0.0.1:8090"}, "Qwen4.basalt", True),
+    ({"model_server_enabled": False, "llama_server_url": "http://10.0.0.2:8080", "remote_model_name": "qwen"}, "qwen", None),
+    ({"model_server_enabled": False, "llama_server_url": None}, "idle.gguf", False),
+])
+def test_health_names_the_model_that_answers(monkeypatch, tmp_path, extra, name, present):
+    """The header named the unused GGUF while the managed server's model did the answering."""
+    import runtime_safety
+
+    pack = tmp_path / "Qwen4.basalt"
+    pack.write_bytes(b"x")
+    cfg = {**runtime_safety.load_config(), "model_filename": "idle.gguf", "models_dir": str(tmp_path),
+           "model_server_model": str(pack), **extra}
+    monkeypatch.setattr(runtime_safety, "load_config", lambda: dict(cfg))
+    d = TestClient(app).get("/health?deep=true").json()
+    assert (d["active_model"], d["model_present"]) == (name, present)
+
+
+@pytest.mark.parametrize("on_disk", [True, False])
+def test_setup_is_ready_with_only_a_model_server(monkeypatch, tmp_path, on_disk):
+    """No GGUF is needed then; the first-run screen said "No model found" on a working install."""
+    import json
+
+    import runtime_safety
+
+    pack = tmp_path / "Qwen4.basalt"
+    if on_disk:
+        pack.write_bytes(b"x")
+    conf = tmp_path / "runtime_config.json"
+    conf.write_text(json.dumps({"model_server_enabled": True, "model_server_model": str(pack),
+                                "models_dir": str(tmp_path)}), encoding="utf-8")
+    monkeypatch.setattr(runtime_safety, "CONFIG_FILE", conf)
+    d = TestClient(app).get("/setup_status").json()
+    assert (d["ready"], d["model_valid"], d["resolved_model"]) == (on_disk, on_disk, "Qwen4.basalt")

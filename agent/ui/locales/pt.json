@@ -499,6 +499,8 @@
     "aspect_name": "nome (ex. Sable)",
     "aspect_id": "id (minúsculas, ex. sable)",
     "aspect_tagline": "slogan (opcional)",
+    "aspect_fields": "áreas de especialidade, separadas por vírgulas — ela pesquisa-as (opcional)",
+    "research_again": "pesquisar novamente",
     "aspect_accent": "acento #hex (opcional)",
     "aspect_prompt": "dica de prompt — como ela deve se comportar neste aspecto (opcional)",
     "workspace_path": "caminho do espaço de trabalho…",

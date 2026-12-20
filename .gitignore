@@ -99,6 +99,8 @@ knowledge/docs/
 knowledge/imports/
 # Ingested docs and chat exports (ingest_docs / ingest_chat_export): personal, never committed
 knowledge/_ingested/
+# Researched for the operator's own aspects (services/personality/aspect_knowledge.py)
+knowledge/aspects/
 # Curated base knowledge — committed as part of the project
 !knowledge/README.md
 !knowledge/layla-vision.md

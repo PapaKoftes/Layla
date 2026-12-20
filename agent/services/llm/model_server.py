@@ -51,6 +51,20 @@ def _port(cfg: dict) -> int:
         return 8090
 
 
+def answering_model(cfg: dict) -> tuple[str, bool | None]:
+    """(name, on disk) of the model that answers: the managed server's, else a remote server's (on disk is
+    None, not ours to see), else the in-process GGUF."""
+    if cfg.get("model_server_enabled"):
+        raw = str(cfg.get("model_server_model") or "").strip()
+        return (Path(raw).name, Path(raw).expanduser().exists()) if raw else ("", False)
+    if cfg.get("llama_server_url"):
+        return str(cfg.get("remote_model_name") or ""), None
+    import runtime_safety
+
+    name = Path(str(cfg.get("model_filename") or "")).name
+    return name, bool(name) and runtime_safety.is_valid_gguf(runtime_safety.resolve_model_path(cfg))
+
+
 def server_url(cfg: dict) -> str:
     return f"http://127.0.0.1:{_port(cfg)}"
 

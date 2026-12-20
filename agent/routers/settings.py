@@ -109,6 +109,14 @@ def setup_status():
     performance_mode = str(cfg.get("performance_mode", "auto") or "auto").strip()
     model_valid = bool(not placeholder and _rs.is_valid_gguf(model_path))
     resolved_model = model_path.name if model_found else (available_models[0] if available_models else "")
+    if cfg.get("model_server_enabled") or cfg.get("llama_server_url"):
+        # A model server does the work, so no GGUF is needed: without this the first run said "No model found".
+        from services.llm.model_server import answering_model
+
+        model_filename, on_disk = answering_model(cfg)
+        placeholder = not model_filename
+        model_found = model_valid = bool(model_filename) and on_disk is not False
+        resolved_model = model_filename
 
     sandbox_raw = (cfg.get("sandbox_root") or "").strip()
     sandbox_root = ""

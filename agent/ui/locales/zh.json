@@ -499,6 +499,8 @@
     "aspect_name": "name (e.g. Sable)",
     "aspect_id": "id (lowercase, e.g. sable)",
     "aspect_tagline": "tagline (optional)",
+    "aspect_fields": "fields of expertise, comma-separated — she researches them (optional)",
+    "research_again": "research again",
     "aspect_accent": "accent #hex (optional)",
     "aspect_prompt": "prompt hint — how she should behave as this aspect (optional)",
     "workspace_path": "workspace path…",

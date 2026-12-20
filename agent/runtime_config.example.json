@@ -480,6 +480,7 @@
   "aspect_lanes_enabled": true,
   "aspect_council_enabled": true,
   "aspect_lane_model_enabled": true,
+  "aspect_knowledge_research_enabled": true,
   "initiative_ledger_enabled": true,
   "initiative_escalation_after_ignores": 4,
   "_comment_ui_appearance": "Optional UI / character wizard fields (merged via POST /settings/appearance).",

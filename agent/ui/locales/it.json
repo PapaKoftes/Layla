@@ -499,6 +499,8 @@
     "aspect_name": "nome (es. Sable)",
     "aspect_id": "id (minuscolo, es. sable)",
     "aspect_tagline": "slogan (facoltativo)",
+    "aspect_fields": "campi di competenza, separati da virgole — lei li ricerca (facoltativo)",
+    "research_again": "ricerca di nuovo",
     "aspect_accent": "accento #hex (facoltativo)",
     "aspect_prompt": "suggerimento prompt — come dovrebbe comportarsi in questo aspetto (facoltativo)",
     "workspace_path": "percorso dell'area di lavoro…",

@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Council:** a judgement question that spans fields gets each owner's position and where they disagree, in one reply.
 - **Brigid, a seventh aspect** for machining, CAD, electronics, robotics and 3D printing.
 - **A knowledge base for every aspect.** New packs: security and reliability (Cassandra), creative and design (Eris), ethics, rights and strategy (Lilith), CAD, printing and automation (Brigid).
+- **Your own aspects can be experts too.** Give a new aspect fields of expertise and Layla researches them on the web and writes her a cited knowledge base; a field without usable sources is reported, not made up. Switch: `aspect_knowledge_research_enabled`. A custom aspect without fields no longer ties with the one she is based on, which left their questions to neither.
 - An aspect is now one file: roster, routing, council, voice speed, tool order and titles are read from it, so adding a file adds an aspect.
 - Switches: `aspect_lanes_enabled`, `aspect_council_enabled`, `aspect_lane_model_enabled`.
 
@@ -34,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Models the bundled llama-cpp-python cannot load (Qwen4) run in a separate engine. Before, you had to start it by hand, the right way (CUDA DLLs, grammar on, thinking off), before Layla. With `model_server_enabled`, Layla starts it at startup, shows it in `/health` (starting / ready, or exited with the log tail), and stops it on shutdown. On Windows it also stops when the Layla window is closed, so it never keeps holding 15 GB of VRAM. A message sent while the model loads waits instead of failing, and an engine already running on the port is reused, not started twice. The server address, model name and context size come from the same settings, so they can't disagree with what's running. See docs/RUNBOOKS.md. Measured with Qwen4 on an RTX 5060 Ti: about 3× faster turns than llama-server, the same answers.
 
 ### Fixed — tools found broken by calling all 207 of them
+- **The header named the wrong model.** With the managed model server it showed the unused GGUF file; `/health` now reports the model that answers.
+- **Web search failed at random.** The default region made the search library call a Wikipedia address that does not exist, and that error could fail the whole search. It now uses a valid region and tries once more if every engine it picked fails.
 - **Every ordinary G-code program failed validation.** The check read the standard first line `G21` (millimetres) as a `G2` arc with no feed rate, and `M30` (program end) as `M3` (spindle on). It now reads G-code words, so `validate_fabrication_bundle` and `cam_build_machine_intent` accept normal programs, and real problems are still caught.
 - **Wikipedia lookups always failed** ("Expecting value: line 1 column 1"). Wikipedia now refuses the library's default User-Agent; Layla sends its own. "Lathe" also no longer returns the page for "Late": the exact title is tried before the library's guess.
 - **Translation failed whenever Google throttled**, on the very first request. It now falls back to MyMemory's free service and, if both fail, says why for each.

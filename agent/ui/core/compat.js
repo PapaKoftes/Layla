@@ -246,7 +246,7 @@ bus.on('health:deep-update', (d) => {
   if (tail) {
     const i = Math.max(tail.lastIndexOf('/'), tail.lastIndexOf('\\'));
     if (i >= 0) tail = tail.slice(i + 1);
-    tail = tail.replace(/\.gguf$/i, '');   // drop the redundant extension (was cut to ".g")
+    tail = tail.replace(/\.(gguf|basalt)$/i, '');   // drop the redundant extension (was cut to ".g")
     // Middle-ellipsize so BOTH the name and the meaningful quant (…Q4_K_M) survive.
     if (tail.length > 30) tail = tail.slice(0, 16) + '…' + tail.slice(-12);
   }

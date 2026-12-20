@@ -401,18 +401,12 @@ def health(request: Request):
             "tier": cfg.get("_auto_tune_tier"),
         }
         try:
-            mf = (cfg.get("model_filename") or "")
-            payload["active_model"] = Path(str(mf)).name if mf else ""
-            # Lifecycle-1: surface whether the configured model file actually exists on disk, so a
-            # missing GGUF is visible in /health instead of only failing at the first inference.
-            try:
-                import runtime_safety as _rs_h
-                _mdir = Path(cfg.get("models_dir") or _rs_h.default_models_dir())
-                payload["model_present"] = bool(mf) and (_mdir / Path(str(mf)).name).exists()
-            except Exception:
-                payload["model_present"] = None
+            # Lifecycle-1: model_present surfaces a missing model file here instead of at the first inference.
+            from services.llm.model_server import answering_model
+
+            payload["active_model"], payload["model_present"] = answering_model(cfg)
         except Exception:
-            payload["active_model"] = ""
+            payload["active_model"], payload["model_present"] = "", None
         payload["effective_config"] = build_effective_config_public(cfg, _eff)
         payload["features_enabled"] = build_features_enabled(cfg, _eff)
         payload["config"] = {

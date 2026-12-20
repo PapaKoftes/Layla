@@ -15,21 +15,15 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from layla.memory.knowledge_packs import PRESETS  # noqa: E402
+
 PACKS_DIR = Path(__file__).resolve().parent.parent.parent / "knowledge" / "packs"
 VALID_PRIORITY = {"core", "support", "flavor"}
 PERSONALITIES_DIR = Path(__file__).resolve().parent.parent.parent / "personalities"
 # Any aspect that exists (personalities/*.json), so a new aspect's pack validates without editing this file.
 VALID_ASPECT = {""} | {
     str(json.loads(f.read_text(encoding="utf-8")).get("id") or "") for f in PERSONALITIES_DIR.glob("*.json")
-}
-
-PRESETS = {
-    "companion": ["core"],
-    "maker": ["core", "fabrication", "automation", "embedded", "engineering"],
-    "engineer": ["core", "engineering", "security", "reasoning"],
-    "researcher": ["core", "research", "reasoning", "psychology"],
-    "everything": ["core", "engineering", "security", "fabrication", "automation", "embedded", "research",
-                   "reasoning", "psychology", "ethics", "creative"],
 }
 
 

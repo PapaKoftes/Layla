@@ -651,6 +651,8 @@ def load_config() -> dict:
             "aspect_council_enabled": True,
             # Ask the model server whose field a question is in when its words don't make it clear (~0.4 s).
             "aspect_lane_model_enabled": True,
+            # A new aspect with fields of expertise gets a knowledge base researched on the web.
+            "aspect_knowledge_research_enabled": True,
             "initiative_ledger_enabled": True,
             "initiative_escalation_after_ignores": 4,
             "in_loop_plan_governance_enabled": True,

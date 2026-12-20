@@ -13,13 +13,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-# Fallback presets if presets.json is missing (kept in sync with build_knowledge_registry.py).
-_DEFAULT_PRESETS = {
+# Preset name -> packs. The one owner: scripts/build_knowledge_registry.py writes presets.json from this, and it is
+# the fallback when that file is missing.
+PRESETS = {
     "companion": ["core"],
-    "maker": ["core", "fabrication", "embedded", "engineering"],
-    "engineer": ["core", "engineering", "reasoning"],
+    "maker": ["core", "fabrication", "automation", "embedded", "engineering"],
+    "engineer": ["core", "engineering", "security", "reasoning"],
     "researcher": ["core", "research", "reasoning", "psychology"],
-    "everything": ["core", "engineering", "fabrication", "embedded", "research",
+    "everything": ["core", "engineering", "security", "fabrication", "automation", "embedded", "research",
                    "reasoning", "psychology", "ethics", "creative"],
 }
 
@@ -35,7 +36,7 @@ def _load_presets() -> dict[str, list[str]]:
                 return {str(k): [str(x) for x in v] for k, v in data.items() if isinstance(v, list)}
     except Exception:
         pass
-    return _DEFAULT_PRESETS
+    return PRESETS
 
 
 def resolve_enabled_packs(cfg: dict) -> set[str] | None:

@@ -499,6 +499,8 @@
     "aspect_name": "Name (z. B. Sable)",
     "aspect_id": "ID (Kleinbuchstaben, z. B. sable)",
     "aspect_tagline": "Slogan (optional)",
+    "aspect_fields": "Fachgebiete, durch Kommas getrennt — sie recherchiert sie (optional)",
+    "research_again": "erneut recherchieren",
     "aspect_accent": "Akzent #hex (optional)",
     "aspect_prompt": "Prompt-Hinweis – wie sie sich als dieser Aspekt verhalten soll (optional)",
     "workspace_path": "Arbeitsbereich-Pfad…",

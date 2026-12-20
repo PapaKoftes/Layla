@@ -23,7 +23,9 @@ def platform_models():
 
         cfg = runtime_safety.load_config()
         models = list_models()
-        active = cfg.get("model_filename", "")
+        from services.llm.model_server import answering_model
+
+        active = answering_model(cfg)[0]
         catalog = []
         try:
             cat_path = AGENT_DIR / "models" / "model_catalog.json"

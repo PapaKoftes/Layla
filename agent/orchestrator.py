@@ -237,6 +237,14 @@ def _overlay_custom_aspect(base: dict, cust: dict, aspect_id: str) -> dict:
     if not str(a.get("name") or "").strip() or a.get("name") == base.get("name"):
         if not str(cust.get("name") or "").strip():
             a["name"] = aid.replace("_", " ").title()
+    # Her own fields make her an expert in them. Without any she takes no part in routing: with a copy of the
+    # parent's lane the two tied on every question and neither was picked.
+    a.pop("lane", None)
+    fields = [str(f) for f in (cust.get("fields") or [])]
+    if fields:
+        words = [w for f in fields for w in f.lower().split() if len(w) > 4]
+        a["lane"] = {"fields": fields, "signals": list(dict.fromkeys([*(f.lower() for f in fields), *words])),
+                     "evidence": "Say which of the reference docs supports a claim."}
     hint = str(cust.get("prompt_hint") or "").strip()
     if hint:
         base_add = (a.get("systemPromptAddition") or "").rstrip()
