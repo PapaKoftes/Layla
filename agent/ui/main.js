@@ -139,6 +139,8 @@ import * as marketplace from './components/marketplace.js';
 import * as tutor from './components/tutor.js';
 // W13 — Workflow recorder & macro engine (BL-231)
 import * as macros from './components/macros.js';
+import * as automation from './components/automation.js';
+import * as manual from './components/manual.js';
 
 // Phase 2 batch 11 (core orchestrator — must be last)
 import * as app from './components/app.js';
@@ -673,6 +675,8 @@ function init() {
     { id: 'marketplace', group: 'Go to', label: 'Kit marketplace', keywords: ['kit', 'marketplace', 'install', 'features', 'bundle', 'store', 'capabilities'], run: () => marketplace.openMarketplace() },
     { id: 'tutor', group: 'Go to', label: 'Language tutor', keywords: ['language', 'tutor', 'learn', 'german', 'italian', 'spanish', 'french', 'cefr', 'flashcards', 'deutsch', 'italiano', 'espanol'], run: () => tutor.openTutor() },
     { id: 'macros', group: 'Go to', label: 'Macros / workflows', keywords: ['macro', 'workflow', 'replay', 'record', 'automation', 'routine', 'repeat'], run: () => macros.openMacros() },
+    { id: 'automation', group: 'Go to', label: 'Automation rules', keywords: ['automation', 'rule', 'trigger', 'when', 'schedule', 'watch', 'event', 'commit'], run: () => automation.openAutomation() },
+    { id: 'manual', group: 'Go to', label: 'How you work (operating manual)', keywords: ['manual', 'operating', 'habits', 'preferences', 'notes', 'about me', 'workflow'], run: () => manual.openManual() },
   ];
   commandPalette.initCommandPalette(buildPaletteCommands());
   // The custom-aspect roster arrives asynchronously (and changes when one is created or deleted),
@@ -751,6 +755,10 @@ function init() {
     closeTutor: tutor.closeTutor,
     openMacros: macros.openMacros,
     closeMacros: macros.closeMacros,
+    openAutomation: automation.openAutomation,
+    closeAutomation: automation.closeAutomation,
+    openManual: manual.openManual,
+    closeManual: manual.closeManual,
   });
 
   // Apply timeout config from health response

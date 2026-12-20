@@ -24,7 +24,7 @@ def _free_port() -> int:
 
 
 @pytest.fixture(scope="session")
-def e2e_server_url():
+def e2e_server_url(tmp_path_factory):
     port = _free_port()
     env = os.environ.copy()
     sep = os.pathsep
@@ -41,12 +41,15 @@ def e2e_server_url():
         "--port",
         str(port),
     ]
+    # A file, not a pipe: nobody reads the pipe while the tests run, so a full one blocks the server mid-request.
+    log_path = tmp_path_factory.mktemp("e2e_server") / "stderr.log"
+    log = log_path.open("wb")
     proc = subprocess.Popen(
         cmd,
         cwd=str(AGENT_DIR),
         env=env,
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
+        stderr=log,
     )
     base = f"http://127.0.0.1:{port}"
     deadline = time.time() + 90
@@ -58,8 +61,7 @@ def e2e_server_url():
         except (urllib.error.URLError, OSError, TimeoutError) as e:
             last_err = e
             if proc.poll() is not None:
-                err_b = proc.stderr.read() if proc.stderr else b""
-                err = err_b.decode("utf-8", errors="replace")[:2000]
+                err = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
                 pytest.fail(f"uvicorn exited early (code={proc.returncode}): {err}")
             time.sleep(0.4)
     else:
@@ -72,6 +74,7 @@ def e2e_server_url():
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
         proc.kill()
+    log.close()
 
 
 @pytest.fixture(scope="session")

@@ -49,6 +49,8 @@
     "group_system": "System & Vertrauen",
     "plans": "Pläne & Projekte",
     "macros": "Makros / Workflows",
+    "automation": "Automatisierungsregeln",
+    "manual": "Wie du arbeitest",
     "background_tasks": "Hintergrundaufgaben",
     "knowledge_base": "Wissensdatenbank",
     "knowledge_graph": "Wissensgraph",

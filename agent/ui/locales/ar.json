@@ -49,6 +49,8 @@
     "group_system": "System & trust",
     "plans": "Plans & projects",
     "macros": "Macros / workflows",
+    "automation": "قواعد الأتمتة",
+    "manual": "طريقة عملك",
     "background_tasks": "Background tasks",
     "knowledge_base": "Knowledge base",
     "knowledge_graph": "Knowledge graph",
