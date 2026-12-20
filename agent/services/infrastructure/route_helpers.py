@@ -509,8 +509,6 @@ def sync_create_and_run_mission(body: dict) -> dict:
 #: security boundary (an open passthrough would let any caller write arbitrary config keys); the
 #: reporting is what makes forgetting it loud.
 APPEARANCE_KEYS = (
-    "ui_avatar_seed",
-    "ui_avatar_style",
     "chat_lite_mode",
     "ui_decision_trace_enabled",
     "ui_font_size",        # BL-335: the text-size accessibility control

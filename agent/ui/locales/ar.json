@@ -106,9 +106,7 @@
     "admin_mode": "وضع المسؤول",
     "autonomous_execution": "التنفيذ المستقل",
     "config_reference": "مرجع الإعدادات",
-    "choose_voice": "اختر صوتًا",
-    "avatar_seed": "بذرة الصورة الرمزية",
-    "avatar_style": "نمط الصورة الرمزية"
+    "choose_voice": "اختر صوتًا"
   },
   "model": {
     "download_a_model": "تنزيل نموذج",

@@ -11,8 +11,6 @@ AGENT = Path(__file__).resolve().parent.parent
 REPO = AGENT.parent
 CODE_DIRS = [AGENT, REPO / "discord_bot", REPO / "transports", REPO / "launcher", REPO / "cursor-layla-mcp"]
 SKIP = {"tests", "__pycache__", "node_modules", ".venv", "build", "dist"}
-# Lost in the 2026-05 refactor; being restored or removed as its own change. Do not add to this list.
-OPEN = {"enable_self_reflection", "self_reflection_min_length"}
 
 
 def _read_in_python(keys: set[str]) -> set[str]:
@@ -43,8 +41,7 @@ def test_every_shipped_setting_is_read_somewhere():
     assert "aspect_lane_model_enabled" in read, "PROBE BROKEN"
     js = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in (AGENT / "ui").rglob("*.js"))
     unread = {k for k in keys - read if not re.search(rf"\b{k}\b", js)}
-    assert unread - OPEN == set(), "settings that nothing reads: connect them or remove them"
-    assert OPEN <= unread, "connected again: take it off OPEN"
+    assert unread == set(), "settings that nothing reads: connect them or remove them"
 
 
 def test_force_full_pipeline_skips_the_instant_reply(monkeypatch):

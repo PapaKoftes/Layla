@@ -106,9 +106,7 @@
     "admin_mode": "Режим администратора",
     "autonomous_execution": "Автономное выполнение",
     "config_reference": "Справочник по конфигурации",
-    "choose_voice": "Выберите голос",
-    "avatar_seed": "Сид аватара",
-    "avatar_style": "Стиль аватара"
+    "choose_voice": "Выберите голос"
   },
   "model": {
     "download_a_model": "Скачать модель",

@@ -815,7 +815,7 @@ def load_config() -> dict:
             "auto_lint_test_fix_ruff_fix": False,
             "auto_lint_test_fix_run_tests": True,
             "output_quality_gate_enabled": True,
-            "enable_self_reflection": True,
+            "enable_self_reflection": False,
             "self_reflection_min_length": 200,
             "git_auto_commit": False,
             "github_repo": "",

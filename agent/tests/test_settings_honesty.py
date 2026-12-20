@@ -4,10 +4,10 @@ A2 — the settings editor must not confirm writes that will not apply.
 Ten of the ninety editable settings are OWNED by hardware auto-tune, which overwrites them on
 every config load (runtime_safety.load_config -> apply_auto_tune). Editing one returned a
 blanket {"ok": true} and the value was silently reverted before anything read it. Only ONE of
-the ten carried a warning. The documented escape hatch, auto_tune_locked_keys, was not a
+them carried a warning. The documented escape hatch, auto_tune_locked_keys, was not a
 schema key, so it was unreachable from both the UI and the API.
 
-These tests pin: the ten are marked, the escape hatch is real, and POST /settings reports what
+These tests pin: they are marked, the escape hatch is real, and POST /settings reports what
 it rejected and what auto-tune will overwrite — following the /settings/appearance pattern.
 """
 from __future__ import annotations
@@ -19,12 +19,12 @@ import pytest
 import config_schema as cs
 from services.infrastructure.auto_tune import PROFILE_KEYS, apply_auto_tune
 
-# The exact ten, as measured. Written out rather than recomputed so a change to either side
+# The exact nine. Written out rather than recomputed so a change to either side
 # (PROFILE_KEYS or EDITABLE_SCHEMA) has to be noticed by a human instead of silently agreeing
 # with itself.
-TEN = {
+OWNED = {
     "n_ctx", "n_batch", "n_gpu_layers", "n_threads", "hyde_enabled", "performance_mode",
-    "enable_self_reflection", "completion_max_tokens", "max_runtime_seconds",
+    "completion_max_tokens", "max_runtime_seconds",
     "tool_call_timeout_seconds",
 }
 
@@ -42,17 +42,17 @@ def cfg_file(tmp_path, monkeypatch):
     rs.invalidate_config_cache()
 
 
-def test_the_ten_auto_tune_owned_editable_keys():
-    assert cs.auto_tune_managed_keys() == TEN
+def test_the_auto_tune_owned_editable_keys():
+    assert cs.auto_tune_managed_keys() == OWNED
 
 
 def test_schema_marks_who_owns_each_field():
     """The UI cannot warn about a key it is not told about."""
     fields = {f["key"]: f for f in cs.get_schema_for_api()["fields"]}
-    for k in TEN:
+    for k in OWNED:
         assert fields[k].get("auto_tune_owned") is True, f"{k} is not marked as auto-tune-owned"
     assert fields["temperature"].get("auto_tune_owned") is None
-    assert set(cs.get_schema_for_api()["auto_tune_owned_keys"]) == TEN
+    assert set(cs.get_schema_for_api()["auto_tune_owned_keys"]) == OWNED
 
 
 def test_auto_tune_locked_keys_is_a_reachable_schema_key():
@@ -158,6 +158,6 @@ def test_themes_report_which_of_their_flags_auto_tune_owns():
 
 
 def test_profile_keys_and_schema_have_not_drifted():
-    """If a new auto-tune key becomes editable, it must be added to TEN deliberately —
+    """If a new auto-tune key becomes editable, it must be added to OWNED deliberately —
     otherwise it joins the set of controls that lie, unnoticed."""
-    assert PROFILE_KEYS & cs.get_editable_keys() == TEN
+    assert PROFILE_KEYS & cs.get_editable_keys() == OWNED

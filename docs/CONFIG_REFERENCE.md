@@ -68,7 +68,7 @@ Settings UI and `GET /settings/schema` read. Edit settings in the Settings panel
 | `enable_cot` | boolean | `True` |  | Chain-of-thought reasoning. |
 | `deliberation_enabled` | boolean | `False` |  | Multi-aspect debate prompt: all six aspects weigh in before answering. Off by default — small models render the six scaffold lines as ~6 stitched answers. Leave off for normal single-voice chat. |
 | `deliberation_mode` | string | `'auto'` |  | Multi-aspect deliberation: solo=one voice, auto=detect complexity, debate=2, council=3, tribunal=all 6. |
-| `enable_self_reflection` | boolean | `False` |  | Post-response self-reflection. |
+| `enable_self_reflection` | boolean | `False` |  | Check longer answers once for factual errors and add a labelled second look. Off by default: it is sometimes wrong itself. |
 | `direct_feedback_enabled` | boolean | `False` |  | Opt-in blunt collaboration: honest critique of work (not personal attacks). Non-clinical — no psychiatric labels. See ETHICAL_AI_PRINCIPLES §11. |
 | `pin_psychology_framework_excerpt` | boolean | `True` |  | Echo/Lilith: inject short non-clinical interaction-framework reminder (observation not diagnosis). |
 | `custom_system_prefix` | string | — |  | Custom system addition (e.g. Always respond in bullet points). |

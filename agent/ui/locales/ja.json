@@ -106,9 +106,7 @@
     "admin_mode": "管理者モード",
     "autonomous_execution": "自律実行",
     "config_reference": "設定リファレンス",
-    "choose_voice": "音声を選択",
-    "avatar_seed": "アバターシード",
-    "avatar_style": "アバタースタイル"
+    "choose_voice": "音声を選択"
   },
   "model": {
     "download_a_model": "モデルをダウンロード",

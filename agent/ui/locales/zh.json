@@ -106,9 +106,7 @@
     "admin_mode": "管理员模式",
     "autonomous_execution": "自主执行",
     "config_reference": "配置参考",
-    "choose_voice": "选择语音",
-    "avatar_seed": "头像种子",
-    "avatar_style": "头像样式"
+    "choose_voice": "选择语音"
   },
   "model": {
     "download_a_model": "下载模型",

@@ -858,7 +858,6 @@ async def agent(req: AgentRequest, request: Request):
                                 aspect_id=aspect_id,
                                 show_thinking=show_thinking,
                                 model_override=model_override or None,
-                                skip_self_reflection=True,
                                 reasoning_mode_override="light",
                                 persona_focus=persona_focus or "",
                                 # This branch is reached only for a self-contained question with no
@@ -1228,7 +1227,6 @@ async def agent(req: AgentRequest, request: Request):
                                 aspect_id=aspect_id,
                                 show_thinking=show_thinking,
                                 model_override=model_override or None,
-                                skip_self_reflection=(result.get("reasoning_mode") or "light") in ("none", "light"),
                                 reasoning_mode_override=result.get("reasoning_mode_for_stream"),
                                 precomputed_recall=result.get("precomputed_recall_for_stream"),
                                 persona_focus=result.get("persona_focus_for_stream") or "",

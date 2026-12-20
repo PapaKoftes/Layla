@@ -385,6 +385,12 @@ def handle_reasoning_intent(
         logger.debug("tool-result echo check skipped: %s", _echo_exc)
     text = _polish_output(text, cfg)
 
+    # After the title tag above is parsed: that pattern only matches at the end of the text.
+    if not refused and not deliberate:
+        from services.agent.self_review import correction
+
+        text += correction(goal, text, cfg)
+
     # ------------------------------------------------------------------
     # Context attribution (default on) — attribute the reply to the memory it drew on, so the UI
     # can show provenance. Makes the previously-dead context_attribution_enabled flag live.

@@ -230,7 +230,7 @@ EDITABLE_SCHEMA: list[dict[str, Any]] = [
     {"key": "aspect_knowledge_research_enabled", "type": "boolean", "category": "memory", "default": True, "hint": "When you create an aspect with fields of expertise, research them on the web and write her a cited knowledge base (knowledge/aspects)."},
     {"key": "deliberation_enabled", "type": "boolean", "category": "safety", "default": False, "hint": "Multi-aspect debate prompt: every aspect weighs in before answering. Off by default — small models render the scaffold lines as stitched answers. Leave off for normal single-voice chat."},
     {"key": "deliberation_mode", "type": "string", "category": "safety", "options": ["solo", "auto", "debate", "council", "tribunal"], "default": "auto", "hint": "Multi-aspect deliberation: solo=one voice, auto=detect complexity, debate=2, council=3, tribunal=every aspect."},
-    {"key": "enable_self_reflection", "type": "boolean", "category": "safety", "default": True, "hint": "Post-response self-reflection. NOTE: hardware auto-tune manages this per tier and reverts it to off on the weakest (potato) tier — lock it via auto_tune_locked_keys or turn off auto_tune_enabled to force a manual value."},
+    {"key": "enable_self_reflection", "type": "boolean", "category": "safety", "default": False, "hint": "After an answer of some length that used no tools, let the model check it once for factual errors and add what it doubts as a labelled second look. It finds real mistakes but is sometimes wrong itself, so it is off by default. Not used in the low performance mode."},
     {
         "key": "direct_feedback_enabled",
         "type": "boolean",
@@ -658,10 +658,10 @@ def get_schema_for_api() -> dict[str, Any]:
     """Schema formatted for GET /settings/schema. Attaches a human-readable label per field,
     plus WHO OWNS the field.
 
-    Ten editable settings (n_ctx, n_batch, n_gpu_layers, n_threads, hyde_enabled,
-    performance_mode, enable_self_reflection, completion_max_tokens, max_runtime_seconds,
+    Nine editable settings (n_ctx, n_batch, n_gpu_layers, n_threads, hyde_enabled,
+    performance_mode, completion_max_tokens, max_runtime_seconds,
     tool_call_timeout_seconds) are overwritten by hardware auto-tune on every config load.
-    Editing one used to return ok:true and then silently revert; only ONE of the ten carried
+    Editing one used to return ok:true and then silently revert; only ONE of them carried
     any warning at all. `auto_tune_owned` lets the UI mark them and offer the lock, so the
     control tells the truth about who is in charge of it before the user spends a change on it.
     """

@@ -378,6 +378,12 @@ def _stream_reason_body(
     if held_tokens and not _is_junk_reply(buffer):
         for t in held_tokens:
             yield t
+    if not skip_self_reflection and not _json_suppressed and not (client_abort_event is not None and client_abort_event.is_set()):
+        from services.agent.self_review import correction
+
+        fix = correction(goal, buffer, cfg)
+        if fix:
+            yield fix
 
 
 def _stream_deliberation(

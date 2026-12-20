@@ -106,9 +106,7 @@
     "admin_mode": "Mode administrateur",
     "autonomous_execution": "Exécution autonome",
     "config_reference": "Référence de configuration",
-    "choose_voice": "Choisir une voix",
-    "avatar_seed": "Graine d'avatar",
-    "avatar_style": "Style d'avatar"
+    "choose_voice": "Choisir une voix"
   },
   "model": {
     "download_a_model": "Télécharger un modèle",

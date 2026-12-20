@@ -106,9 +106,7 @@
     "admin_mode": "관리자 모드",
     "autonomous_execution": "자율 실행",
     "config_reference": "구성 참조",
-    "choose_voice": "음성 선택",
-    "avatar_seed": "아바타 시드",
-    "avatar_style": "아바타 스타일"
+    "choose_voice": "음성 선택"
   },
   "model": {
     "download_a_model": "모델 다운로드",

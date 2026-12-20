@@ -106,9 +106,7 @@
     "admin_mode": "Admin mode",
     "autonomous_execution": "Autonomous execution",
     "config_reference": "Config Reference",
-    "choose_voice": "Choose a voice",
-    "avatar_seed": "Avatar seed",
-    "avatar_style": "Avatar style"
+    "choose_voice": "Choose a voice"
   },
   "model": {
     "download_a_model": "Download a model",
