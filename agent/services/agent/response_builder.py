@@ -135,6 +135,29 @@ _PERSONAL_DATA_RE = re.compile(
 )
 
 
+# Work on code that already exists ("fix the failing tests", "add a dark mode to the app"). Answered without tools she
+# can only talk about code she has not opened. Verbs that are also everyday words need an unmistakable software noun.
+_CODE_NOUN = (r"(?:modules?|parsers?|apps?|application|apis?|endpoints?|backend|frontend|servers?|unit\s+tests?|test\s+suite|"
+              r"components?|codebase|repo(?:sitory)?|login|database|scripts?|cli|middleware|routers?)")
+_WORK_REQUEST_RE = re.compile(
+    r"^(?:(?:please|now|then|ok(?:ay)?|can\s+you|could\s+you|analy[sz]e\s+and|review\s+and)[\s,]+)*"
+    r"(?:(?:fix|debug|refactor|rename|migrate|optimi[sz]e|lint|deploy|implement)\b[^\n]{0,80}?\b(?:the|this|that|my|our|all)\s"
+    r"[^\n]{0,40}?\b(?:" + _CODE_NOUN + r"|tests?|bugs?|class(?:es)?|methods?|functions?|builds?|errors?|crash(?:es)?|flow|ui|page)\b"
+    r"|(?:add|write|update|change|remove|improve|analy[sz]e|review|extend)\b[^\n]{0,80}?\b(?:the|this|that|my|our)\s"
+    r"[^\n]{0,40}?\b" + _CODE_NOUN + r"\b)",
+    re.IGNORECASE,
+)
+
+
+def _signals(words: tuple[str, ...]) -> re.Pattern:
+    """Any of ``words``, starting at a word start: "run " is not in "overrun ", "git " is not in "digit "."""
+    return re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in words) + ")")
+
+
+_NEEDS_TOOLS_RE, _HARD_TOOL_RE = _signals(_NEEDS_TOOLS_SIGNALS), _signals(_HARD_TOOL_SIGNALS)
+_PASTED_RE = re.compile(r"```|:\s*\S")  # the material is in the message itself
+
+
 def is_self_contained_question(goal: str) -> bool:
     """True when a goal is answerable from the model alone — no tools/files/memory/web.
 
@@ -167,10 +190,12 @@ def is_self_contained_question(goal: str) -> bool:
         _PATH_RE.search(g) or _FILENAME_RE.search(g)
         or any(s in gl for s in _WORKSPACE_REF_SIGNALS)
     )
-    _hard = any(s in gl for s in _HARD_TOOL_SIGNALS) or bool(_PERSONAL_DATA_RE.search(gl))
+    _hard = bool(_HARD_TOOL_RE.search(gl)) or bool(_PERSONAL_DATA_RE.search(gl))
     if not _points_at_workspace and not _hard and any(gl.startswith(p) for p in _GENERAL_QA_PREFIXES):
         return True
-    if any(sig in gl for sig in _NEEDS_TOOLS_SIGNALS):
+    if _NEEDS_TOOLS_RE.search(gl):
+        return False
+    if _WORK_REQUEST_RE.search(g) and not _PASTED_RE.search(g):
         return False
     # a filesystem path or a filename with a known extension → a tool is needed
     if _PATH_RE.search(g) or _FILENAME_RE.search(g):

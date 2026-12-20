@@ -90,36 +90,15 @@ _TESTCLIENT_FILES = [
     "test_mission_api.py",
 ]
 
-# Tests that call autonomous_run() directly → eventually reach llm_gateway →
-# llama_cpp which SIGILL on CI runners (pre-compiled llama-cpp-python uses
-# AVX-512/VNNI instructions unsupported by GitHub Actions VMs).
-# SIGILL is process-fatal so even one bad test kills the entire pytest session.
-_LLAMA_CPP_FILES = [
-    "test_agent_loop.py",
-    "test_agent_loop_batch_tools.py",
-    "test_completion.py",
-    "test_engineering_pipeline.py",
-    "test_goal_preservation.py",
-    "test_in_loop_plan_governance.py",
-    "test_plan_step_tool_allowlist.py",
-    "test_project_memory.py",
-    "test_structured_retry.py",
-    "test_reasoning_classifier.py",
-]
-
 # Opt-in to exercise a REAL local model (the inference-smoke job sets this). Without
 # it, real-Llama tests are skipped and Llama is stubbed — so the suite is green on ANY
 # machine, including a dev box with real llama-cpp installed (which would otherwise hang
 # loading a real model on every loop test). See .planning/phases/12-*/CONTEXT.md.
 _REAL_LLM = bool(os.environ.get("LAYLA_TEST_REAL_LLM"))
 
-collect_ignore: list[str] = []
-# R6: _TESTCLIENT_FILES are no longer collection-skipped on CI — LAYLA_MINIMAL_STARTUP
-# (set above) makes their TestClient lifespan non-blocking, so they run everywhere.
-# Default-skip the real-Llama loop tests unless explicitly opted in. (On CI they were
-# always skipped; locally with real llama-cpp they'd run a real model and hang.)
-if not _REAL_LLM:
-    collect_ignore.extend(_LLAMA_CPP_FILES)
+# No file is left out of collection. Ten used to be (62 tests: the agent loop, batch tools, in-loop plans) because they
+# could reach a native llama.cpp build the CI machines cannot run; _block_llama_cpp_on_ci below prevents exactly that,
+# and in the meantime three of them had broken without anyone seeing it.
 
 
 @pytest.fixture(autouse=True, scope="session")
