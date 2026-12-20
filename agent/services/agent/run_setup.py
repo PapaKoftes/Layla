@@ -177,7 +177,10 @@ def setup_autonomous_run(
     # 3. System overload check + early return
     # ------------------------------------------------------------------
     import orchestrator
+    from services.agent.goal_context import set_previous_message
     from services.infrastructure.resource_manager import PRIORITY_CHAT
+
+    set_previous_message(conversation_history, goal)
 
     def _overloaded_now() -> bool:
         try:

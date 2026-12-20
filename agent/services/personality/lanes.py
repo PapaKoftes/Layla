@@ -112,13 +112,16 @@ def judged(text: str, aspects: list[dict], cfg: dict[str, Any]) -> list[dict] | 
     is asked (never a model inside this process: on a slow CPU the question would cost more than the answer)."""
     if not cfg.get("aspect_lane_model_enabled", True):
         return None
+    from services.agent.goal_context import get_previous_message
+
     t = " ".join((text or "").split())[:800]
+    before = " ".join(get_previous_message().split())[:400]
     owners = [a for a in aspects if lane(a)]
-    if len(t.split()) < 3 or len(owners) < 2:
+    if not t or (len(t.split()) < 3 and not before) or len(owners) < 2:
         return None
     n = _MAX_MEMBERS if _DECISION_RE.search(t) else 1
     roster = "\n".join(f"{a['id']}: {_fields(a, 12)}" for a in owners)
-    key = (t, n, roster)
+    key = (t, before, n, roster)
     with _JUDGED_LOCK:
         hit = _JUDGED.get(key)
     if hit is None or (hit[1] is None and time.monotonic() - hit[0] > _RETRY_SECONDS):
@@ -131,7 +134,10 @@ def judged(text: str, aspects: list[dict], cfg: dict[str, Any]) -> list[dict] | 
             cfg,
             "Decide whose field the user's message is in. Judge what it is about, not single words.\n" + roster
             + "\nnone: small talk, everyday requests, device or file commands, general facts outside every field "
-            f"above\n{ask}\n\nMessage: {t}\nField:",
+            f"above\n{ask}\n\n"
+            + (f"If the message only makes sense as a follow-up, its field is that of the message before it.\n"
+               f"Message before it: {before}\n" if before else "")
+            + f"Message: {t}\nField:",
             [str(a["id"]) for a in owners] + ["none"], max_items=n,
         )
         hit = (time.monotonic(), ids)
@@ -147,14 +153,17 @@ def judged(text: str, aspects: list[dict], cfg: dict[str, Any]) -> list[dict] | 
 
 
 def field_owner(text: str, aspects: list[dict], cfg: dict[str, Any], *, sole_claim: bool = False) -> dict | None:
-    """Whose field ``text`` is in: at once when the signals are clear, else as the model judges it, else the signals' best."""
+    """Whose field ``text`` is in: at once when only one aspect's signals fire, else as the model judges it, else
+    the signals' best. ("Store the passwords of my web app's users" scores two for code and one for security.)"""
     own = owner(text, aspects)
-    if own is not None:
+    if own is not None and len(ranked(text, aspects)) == 1:
         return own
     j = judged(text, aspects, cfg)
+    if j:
+        return j[0]
     if j is not None:
-        return j[0] if j else None
-    return owner(text, aspects, sole_claim=sole_claim)
+        return own
+    return own or owner(text, aspects, sole_claim=sole_claim)
 
 
 def out_of_lane_owner(active: dict | None, text: str, aspects: list[dict],
@@ -178,6 +187,13 @@ def council(text: str, aspects: list[dict], cfg: dict[str, Any] | None = None) -
     if members is None:
         members = [a for _, a in ranked(text, aspects)[:_MAX_MEMBERS]]
     return members if len(members) >= 2 else []
+
+
+def single_field(text: str, aspects: list[dict], cfg: dict[str, Any]) -> bool:
+    """True when the model was free to name several aspects for this decision and named exactly one."""
+    if not cfg.get("aspect_lanes_enabled", True) or not _DECISION_RE.search(text or ""):
+        return False
+    return len(judged(text, aspects, cfg) or []) == 1
 
 
 def _fields(a: dict, n: int = 3) -> str:

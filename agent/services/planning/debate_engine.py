@@ -198,7 +198,7 @@ def should_auto_deliberate(goal: str, state: dict | None, cfg: dict | None = Non
         return MODE_SOLO
     # The lanes already routed this turn (a one-call council, or the out-of-lane contract): the multi-call
     # engine must not answer it a second way.
-    from services.personality.lanes import split_directive
+    from services.personality.lanes import single_field, split_directive
 
     if split_directive(goal or "")[1]:
         return MODE_SOLO
@@ -213,7 +213,12 @@ def should_auto_deliberate(goal: str, state: dict | None, cfg: dict | None = Non
             return MODE_COUNCIL
     for trigger in _DEBATE_TRIGGERS:
         if trigger in gl:
-            return MODE_DEBATE
+            # "Should I use a dataclass or a dict?" is one expert's question. Five model calls of debate took 9 s
+            # to say what she says in 2.
+            from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+            said = strip_enrichment_prefix(goal).split("\n\n[Tool results so far]", 1)[0]
+            return MODE_SOLO if single_field(said, _loaded_aspects(), cfg or {}) else MODE_DEBATE
     return MODE_SOLO
 
 
