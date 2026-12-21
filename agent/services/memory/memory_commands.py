@@ -29,7 +29,8 @@ logger = logging.getLogger("layla")
 # ---------------------------------------------------------------------------
 
 _REMEMBER_RE = re.compile(
-    r"^(?:layla[,:]?\s+)?(?:remember|memorize|note|store|save)[:\s]+(.+)$",
+    # "Remember this: X" / "remember that X" store X (live: "this: my shop's main lathe is ..." was stored).
+    r"^(?:layla[,:]?\s+)?(?:remember|memorize|note|store|save)(?:\s+(?:this|that)\b)?[:\s]+(.+)$",
     re.IGNORECASE | re.DOTALL,
 )
 _FORGET_RE = re.compile(
@@ -37,7 +38,10 @@ _FORGET_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _RECALL_RE = re.compile(
-    r"^(?:layla[,:]?\s+)?(?:recall|what do you know about|what do you remember about|search memory)[:\s]+(.+)$",
+    # Longest phrasing first: "Recall what you remember about aluminum" searched for "what you remember about
+    # aluminum." (live, Qwen4) and matched every reflection that mentioned a question.
+    r"^(?:layla[,:]?\s+)?(?:(?:recall\s+)?what\s+do\s+you\s+(?:know|remember)\s+about"
+    r"|recall\s+what\s+you\s+(?:know|remember)\s+about|recall|search\s+memory)[:\s]+(.+?)[\s?.!]*$",
     re.IGNORECASE | re.DOTALL,
 )
 _STATUS_RE = re.compile(
@@ -286,6 +290,15 @@ def detect_and_handle(message: str, aspect_id: str = "") -> MemoryCommandResult:
     If is_command=False, caller should continue to normal LLM path.
     """
     msg = (message or "").strip()
+    try:
+        # The operator's own words. With a workspace open the goal arrives as "[Active workspace: ...] Remember
+        # this: ..."; the ^-anchored patterns below never matched it, so live (Qwen4) "Remember this: my lathe is
+        # a Weiler" got "Noted." from the model and nothing was saved.
+        from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+        msg = strip_enrichment_prefix(msg).strip() or msg
+    except Exception:
+        pass
     if not msg:
         return MemoryCommandResult(is_command=False)
 

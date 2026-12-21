@@ -9,23 +9,6 @@ from typing import Any
 
 logger = logging.getLogger("layla")
 
-_plugins_cache: dict = {}
-_plugins_cache_ts: float = 0.0
-_PLUGINS_CACHE_TTL: float = 60.0
-
-
-def get_cached_plugins(cfg: dict) -> dict:
-    """Avoid rescanning plugins on every UI refresh."""
-    global _plugins_cache, _plugins_cache_ts
-    now = time.time()
-    if _plugins_cache and (now - _plugins_cache_ts) < _PLUGINS_CACHE_TTL:
-        return _plugins_cache
-    from services.skills.plugin_loader import load_plugins
-
-    _plugins_cache = load_plugins(cfg)
-    _plugins_cache_ts = now
-    return _plugins_cache
-
 
 def _values_agree(a: Any, b: Any) -> bool:
     """Is the stored value the same value as the effective one?
@@ -509,12 +492,8 @@ def sync_create_and_run_mission(body: dict) -> dict:
 #: security boundary (an open passthrough would let any caller write arbitrary config keys); the
 #: reporting is what makes forgetting it loud.
 APPEARANCE_KEYS = (
-    "ui_avatar_seed",
-    "ui_avatar_style",
-    "ui_tts_rate",
     "chat_lite_mode",
     "ui_decision_trace_enabled",
-    "ui_appearance_json",
     "ui_font_size",        # BL-335: the text-size accessibility control
     "ui_animation_level",  # BL-335
 )

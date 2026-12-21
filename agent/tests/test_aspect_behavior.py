@@ -202,9 +202,9 @@ class TestBuildBehaviorBlock:
         # U9: aspects with tool preferences get a "Tool bias" line so switching aspect
         # changes HOW Layla works (tool choice), not just tone.
         lilith = build_behavior_block(_aspect("lilith"))
-        assert "Tool bias" in lilith and "avoid" in lilith and "run_shell" in lilith
+        assert "Tool bias" in lilith and "avoid shell" in lilith
         morrigan = build_behavior_block(_aspect("morrigan"))
-        assert "Tool bias" in morrigan and "prefer" in morrigan and "create_plan" in morrigan
+        assert "Tool bias" in morrigan and "prefer" in morrigan and "tool_chain_plan" in morrigan
         # Unknown aspect → no tool-bias line.
         assert "Tool bias" not in build_behavior_block(_aspect("neutral_test"))
 

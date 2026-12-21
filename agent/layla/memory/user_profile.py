@@ -298,11 +298,17 @@ def get_tool_reliability(tool_name: str | None = None, n: int = 100, attributed_
     migrate()
     _src = "agent_loop"
     with _conn() as db:
+        # Learning reads each tool's most recent `n` attributed uses, not all time: with an all-time
+        # average, one stretch of failures from a since-fixed bug kept a tool below the
+        # caps_from_tool_reliability threshold (success < 0.35) forever, i.e. banned it permanently.
+        _recent = """(SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY tool_name ORDER BY created_at DESC, id DESC) AS _rn
+                        FROM tool_outcomes WHERE context=?) WHERE _rn <= ?)"""
+        _n = max(1, int(n or 100))
         if tool_name and attributed_only:
             rows = db.execute(
-                """SELECT tool_name, AVG(success) as success_rate, AVG(latency_ms) as avg_latency, AVG(quality_score) as avg_quality, COUNT(*) as count
-                   FROM tool_outcomes WHERE tool_name=? AND context=? GROUP BY tool_name""",
-                (tool_name, _src),
+                f"""SELECT tool_name, AVG(success) as success_rate, AVG(latency_ms) as avg_latency, AVG(quality_score) as avg_quality, COUNT(*) as count
+                   FROM {_recent} WHERE tool_name=? GROUP BY tool_name""",
+                (_src, _n, tool_name),
             ).fetchall()
         elif tool_name:
             rows = db.execute(
@@ -312,9 +318,9 @@ def get_tool_reliability(tool_name: str | None = None, n: int = 100, attributed_
             ).fetchall()
         elif attributed_only:
             rows = db.execute(
-                """SELECT tool_name, AVG(success) as success_rate, AVG(latency_ms) as avg_latency, AVG(quality_score) as avg_quality, COUNT(*) as count
-                   FROM tool_outcomes WHERE context=? GROUP BY tool_name""",
-                (_src,),
+                f"""SELECT tool_name, AVG(success) as success_rate, AVG(latency_ms) as avg_latency, AVG(quality_score) as avg_quality, COUNT(*) as count
+                   FROM {_recent} GROUP BY tool_name""",
+                (_src, _n),
             ).fetchall()
         else:
             rows = db.execute(
@@ -366,19 +372,22 @@ def add_goal(title: str, description: str = "", project_id: str = "") -> str:
     return gid
 
 
-def add_goal_progress(goal_id: str, note: str = "", progress_pct: float = 0) -> None:
-    """Record progress on a goal."""
+def add_goal_progress(goal_id: str, note: str = "", progress_pct: float = 0) -> bool:
+    """Record progress on a goal. False when there is no such goal."""
     if not goal_id:
-        return
+        return False
     migrate()
     now = utcnow().isoformat()
     with _conn() as db:
+        if db.execute("SELECT 1 FROM goals WHERE id=?", (goal_id,)).fetchone() is None:
+            return False
         db.execute(
             "INSERT INTO goal_progress (goal_id, note, progress_pct, created_at) VALUES (?,?,?,?)",
             (goal_id, (note or "")[:500], max(0, min(100, float(progress_pct))), now),
         )
         db.execute("UPDATE goals SET updated_at=? WHERE id=?", (now, goal_id))
         db.commit()
+    return True
 
 
 def get_goal_progress(goal_id: str) -> list[dict]:
@@ -394,15 +403,19 @@ def get_goal_progress(goal_id: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def set_goal_status(goal_id: str, status: str) -> None:
-    """Update a goal's status (active|done|paused|dropped)."""
-    if not goal_id:
-        return
+GOAL_STATUSES = ("active", "done", "paused", "dropped")
+
+
+def set_goal_status(goal_id: str, status: str) -> bool:
+    """Update a goal's status (one of GOAL_STATUSES). False when nothing was changed."""
+    if not goal_id or status not in GOAL_STATUSES:
+        return False
     migrate()
     with _conn() as db:
-        db.execute("UPDATE goals SET status=?, updated_at=? WHERE id=?",
-                   (status, utcnow().isoformat(), goal_id))
+        cur = db.execute("UPDATE goals SET status=?, updated_at=? WHERE id=?",
+                         (status, utcnow().isoformat(), goal_id))
         db.commit()
+        return cur.rowcount > 0
 
 
 def get_active_goals(project_id: str = "") -> list[dict]:
@@ -413,6 +426,14 @@ def get_active_goals(project_id: str = "") -> list[dict]:
             rows = db.execute("SELECT * FROM goals WHERE status='active' AND (project_id=? OR project_id='') ORDER BY updated_at DESC", (project_id,)).fetchall()
         else:
             rows = db.execute("SELECT * FROM goals WHERE status='active' ORDER BY updated_at DESC LIMIT 20").fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_paused_goals() -> list[dict]:
+    """Paused goals, most recently touched first: without a list a paused goal could never be resumed."""
+    migrate()
+    with _conn() as db:
+        rows = db.execute("SELECT * FROM goals WHERE status='paused' ORDER BY updated_at DESC LIMIT 20").fetchall()
     return [dict(r) for r in rows]
 
 

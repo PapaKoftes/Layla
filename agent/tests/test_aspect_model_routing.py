@@ -285,11 +285,11 @@ class TestToolPreferences:
     def test_echo_boosts_memory_tools(self):
         prefs = get_tool_preferences("echo")
         assert "search_memories" in prefs["boost"]
-        assert "save_learning" in prefs["boost"]
+        assert "save_note" in prefs["boost"]
 
     def test_echo_suppresses_shell(self):
         prefs = get_tool_preferences("echo")
-        assert "run_shell" in prefs["suppress"]
+        assert "shell" in prefs["suppress"]
 
     def test_nyx_boosts_code_tools(self):
         prefs = get_tool_preferences("nyx")
@@ -299,17 +299,17 @@ class TestToolPreferences:
 
     def test_eris_boosts_web_tools(self):
         prefs = get_tool_preferences("eris")
-        assert "web_search" in prefs["boost"]
+        assert "ddg_search" in prefs["boost"]
         assert "fetch_url" in prefs["boost"]
 
     def test_morrigan_boosts_planning_tools(self):
         prefs = get_tool_preferences("morrigan")
-        assert "create_plan" in prefs["boost"]
-        assert "execute_plan" in prefs["boost"]
+        assert "tool_chain_plan" in prefs["boost"]
+        assert "search_codebase" in prefs["boost"]
 
     def test_lilith_suppresses_dangerous_tools(self):
         prefs = get_tool_preferences("lilith")
-        assert "run_shell" in prefs["suppress"]
+        assert "shell" in prefs["suppress"]
         assert "run_python" in prefs["suppress"]
         assert "write_file" in prefs["suppress"]
         assert "search_memories" in prefs["boost"]
@@ -319,8 +319,20 @@ class TestToolPreferences:
         assert prefs == {"boost": [], "suppress": []}
 
     def test_all_known_aspects_present(self):
-        expected_aspects = {"cassandra", "echo", "nyx", "eris", "morrigan", "lilith"}
+        from services.personality.aspect_data import builtin_aspect_ids
+
+        expected_aspects = set(builtin_aspect_ids())
+        assert {"cassandra", "echo", "nyx", "eris", "morrigan", "lilith", "brigid"} <= expected_aspects
         assert set(ASPECT_TOOL_PREFERENCES.keys()) == expected_aspects
+
+    def test_every_named_tool_exists(self):
+        """A preference for a tool that does not exist tells the model to use something it cannot call."""
+        from layla.tools.registry import TOOLS
+        from services.personality.aspect_data import aspect_value, builtin_aspect_ids
+
+        named = {(a, n) for a in builtin_aspect_ids() for names in aspect_value(a, "tools", default={}).values() for n in names}
+        assert len(named) > 20, "PROBE BROKEN"
+        assert sorted((a, n) for a, n in named if n not in TOOLS) == []
 
     def test_all_entries_have_boost_and_suppress(self):
         for aspect_id, prefs in ASPECT_TOOL_PREFERENCES.items():

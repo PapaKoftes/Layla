@@ -1,0 +1,12 @@
+{
+  "id": "creative",
+  "title": "Creative & Design",
+  "aspect": "eris",
+  "summary": "Ideation, visual and interaction design, story, games, naming.",
+  "docs": [
+    "ideation.md",
+    "story-games-and-naming.md",
+    "visual-and-interaction-design.md"
+  ],
+  "approx_bytes": 7571
+}

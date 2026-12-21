@@ -1,7 +1,7 @@
 ---
 priority: support
 domain: fabrication
-aspect: morrigan
+aspect: brigid
 summary: Chipload-driven feeds & speeds — formulas, SFM→RPM, ap/ae, deflection, chip thinning, starting ranges.
 ---
 

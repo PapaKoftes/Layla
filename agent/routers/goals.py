@@ -1,7 +1,7 @@
 """Goals router (BL-240) — dashboard + proactive suggestions over the goals store."""
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/goals", tags=["goals"])
@@ -37,18 +37,24 @@ def suggestions(project_id: str = ""):
 @router.post("")
 def create(body: GoalBody):
     from layla.memory.user_profile import add_goal
+    if not body.title.strip():
+        raise HTTPException(400, "title required")
     return {"ok": True, "goal_id": add_goal(body.title, body.description, body.project_id)}
 
 
 @router.post("/{goal_id}/progress")
 def progress(goal_id: str, body: ProgressBody):
     from layla.memory.user_profile import add_goal_progress
-    add_goal_progress(goal_id, body.note, body.progress_pct)
+    if not add_goal_progress(goal_id, body.note, body.progress_pct):
+        raise HTTPException(404, "no such goal")
     return {"ok": True}
 
 
 @router.post("/{goal_id}/status")
 def set_status(goal_id: str, body: StatusBody):
-    from layla.memory.user_profile import set_goal_status
-    set_goal_status(goal_id, body.status)
+    from layla.memory.user_profile import GOAL_STATUSES, set_goal_status
+    if body.status not in GOAL_STATUSES:
+        raise HTTPException(400, f"status must be one of {', '.join(GOAL_STATUSES)}")
+    if not set_goal_status(goal_id, body.status):
+        raise HTTPException(404, "no such goal")
     return {"ok": True}

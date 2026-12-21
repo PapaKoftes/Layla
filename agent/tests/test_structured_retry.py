@@ -66,7 +66,8 @@ def test_structured_retry_ladder_injects_goal_and_model_override(monkeypatch) ->
     # Call the internal impl directly to avoid global scheduling returning system_busy
     # when the full suite is running.
     out = agent_loop._autonomous_run_impl(
-        "Do something non-trivial that requires a plan.",
+        # Names files: a self-contained question ("Do something non-trivial") is answered directly, never planned.
+        "Refactor proj/calc.py: move add() into proj/mathutil.py and update tests/test_calc.py.",
         "",
         "",
         False,

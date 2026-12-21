@@ -274,7 +274,7 @@ class KnowledgeWatcher:
         # BL-233: let user-defined automation rules react to the change (best-effort).
         try:
             from services.automation.rules_engine import dispatch_event
-            dispatch_event("file_modified", {"path": str(path)})
+            dispatch_event(kind, {"path": str(path)})
         except Exception as e:  # noqa: BLE001
             logger.debug("automation dispatch on file change failed: %s", e)
 

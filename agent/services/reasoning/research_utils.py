@@ -16,13 +16,11 @@ def _extract_json_block(text: str) -> dict | None:
     """Try to extract a JSON object from markdown or raw text."""
     if not text:
         return None
-    # Code block
-    m = re.search(r"```(?:json)?\s*(\{[\s\S]*?\})\s*```", text)
-    if m:
-        try:
-            return json.loads(m.group(1))
-        except json.JSONDecodeError:
-            pass
+    from services.llm.json_extract import first_json
+
+    found = first_json(text, "object")
+    if isinstance(found, dict):
+        return found
     # Raw JSON
     start = text.find("{")
     if start >= 0:

@@ -8,6 +8,7 @@
  *   laylaScrollActiveConversationIntoView, currentAspect, currentConversationId
  */
 
+import { openBranches } from './branches.js';
 import { escapeHtml, showToast, laylaConfirm, laylaPrompt, sanitizeHtml } from '../services/utils.js';
 
 // Expose the sidebar re-fetch so app.js can refresh it when a turn completes — otherwise a
@@ -472,6 +473,15 @@ export async function _renderSessionList(isAppendArg) {
         });
         item.appendChild(renBtn);
         item.appendChild(forkBtn);
+        if (s.parent_id) {
+          const cmpBtn = document.createElement('button');
+          cmpBtn.className = 'sess-del';
+          cmpBtn.title = 'Compare with the chat it was forked from';
+          cmpBtn.textContent = '⇄';
+          cmpBtn.type = 'button';
+          cmpBtn.addEventListener('click', (ev) => { ev.stopPropagation(); openBranches(s.id); });
+          item.appendChild(cmpBtn);
+        }
         item.appendChild(delBtn);
         const pinBtn = document.createElement('button');
         pinBtn.className = 'sess-del';

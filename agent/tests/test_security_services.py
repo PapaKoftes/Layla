@@ -87,9 +87,22 @@ class TestBrowserSSRF:
         assert _is_safe_url("http://172.31.255.255/") is False
         assert _is_safe_url("http://169.254.1.1/") is False
 
-    def test_public_urls_allowed(self):
+    def test_public_urls_allowed(self, monkeypatch):
+        import socket
+
         from services.infrastructure.browser import _is_safe_url
 
+        # Hermetic: the guard resolves DNS and fails closed, so a CI DNS blip turned this red with no code
+        # change (2026-12-15, api.github.com). Public addresses stand in for the real lookup.
+        public = {"example.com": "93.184.215.14", "api.github.com": "140.82.121.6"}
+        real = socket.getaddrinfo
+
+        def _fake(host, *a, **k):
+            if host in public:
+                return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (public[host], 0))]
+            return real(host, *a, **k)
+
+        monkeypatch.setattr(socket, "getaddrinfo", _fake)
         assert _is_safe_url("https://example.com") is True
         assert _is_safe_url("https://api.github.com/repos") is True
 

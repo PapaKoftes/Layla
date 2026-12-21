@@ -139,6 +139,12 @@ import * as marketplace from './components/marketplace.js';
 import * as tutor from './components/tutor.js';
 // W13 — Workflow recorder & macro engine (BL-231)
 import * as macros from './components/macros.js';
+import * as automation from './components/automation.js';
+import * as manual from './components/manual.js';
+import * as toolLocks from './components/tool-locks.js';
+import * as goals from './components/goals.js';
+import * as aspectSwitch from './components/aspect-switch.js';
+import * as plugins from './components/plugins.js';
 
 // Phase 2 batch 11 (core orchestrator — must be last)
 import * as app from './components/app.js';
@@ -673,6 +679,12 @@ function init() {
     { id: 'marketplace', group: 'Go to', label: 'Kit marketplace', keywords: ['kit', 'marketplace', 'install', 'features', 'bundle', 'store', 'capabilities'], run: () => marketplace.openMarketplace() },
     { id: 'tutor', group: 'Go to', label: 'Language tutor', keywords: ['language', 'tutor', 'learn', 'german', 'italian', 'spanish', 'french', 'cefr', 'flashcards', 'deutsch', 'italiano', 'espanol'], run: () => tutor.openTutor() },
     { id: 'macros', group: 'Go to', label: 'Macros / workflows', keywords: ['macro', 'workflow', 'replay', 'record', 'automation', 'routine', 'repeat'], run: () => macros.openMacros() },
+    { id: 'automation', group: 'Go to', label: 'Automation rules', keywords: ['automation', 'rule', 'trigger', 'when', 'schedule', 'watch', 'event', 'commit'], run: () => automation.openAutomation() },
+    { id: 'manual', group: 'Go to', label: 'How you work (operating manual)', keywords: ['manual', 'operating', 'habits', 'preferences', 'notes', 'about me', 'workflow'], run: () => manual.openManual() },
+    { id: 'tool-locks', group: 'Go to', label: 'Reserved tools (per aspect)', keywords: ['lock', 'reserve', 'aspect', 'tools', 'permissions', 'only'], run: () => toolLocks.openToolLocks() },
+    { id: 'goals', group: 'Go to', label: 'Goals', keywords: ['goal', 'progress', 'resume', 'stalled', 'milestone'], run: () => goals.openGoals() },
+    { id: 'aspect-switch', group: 'Go to', label: 'Aspects on / off', keywords: ['aspect', 'enable', 'disable', 'switch', 'module', 'roster'], run: () => aspectSwitch.openAspectSwitch() },
+    { id: 'plugins', group: 'Go to', label: 'Plugins', keywords: ['plugin', 'extension', 'module', 'reload', 'tools'], run: () => plugins.openPlugins() },
   ];
   commandPalette.initCommandPalette(buildPaletteCommands());
   // The custom-aspect roster arrives asynchronously (and changes when one is created or deleted),
@@ -751,6 +763,18 @@ function init() {
     closeTutor: tutor.closeTutor,
     openMacros: macros.openMacros,
     closeMacros: macros.closeMacros,
+    openAutomation: automation.openAutomation,
+    closeAutomation: automation.closeAutomation,
+    openManual: manual.openManual,
+    closeManual: manual.closeManual,
+    openToolLocks: toolLocks.openToolLocks,
+    closeToolLocks: toolLocks.closeToolLocks,
+    openGoals: goals.openGoals,
+    closeGoals: goals.closeGoals,
+    openAspectSwitch: aspectSwitch.openAspectSwitch,
+    closeAspectSwitch: aspectSwitch.closeAspectSwitch,
+    openPlugins: plugins.openPlugins,
+    closePlugins: plugins.closePlugins,
   });
 
   // Apply timeout config from health response

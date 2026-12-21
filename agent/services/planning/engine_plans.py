@@ -91,11 +91,9 @@ def _summarize_result(resp: dict[str, Any]) -> str:
 
 
 def _extract_findings(resp: dict[str, Any]) -> dict[str, Any]:
-    st = resp.get("state") if isinstance(resp.get("state"), dict) else {}
-    steps = st.get("steps") or []
-    if not isinstance(steps, list):
-        steps = []
-    return {"step_count": len(steps)}
+    from services.planning.plan_step_governance import agent_run_steps
+
+    return {"step_count": len(agent_run_steps(resp))}
 
 
 def _is_low_quality(resp: dict[str, Any]) -> bool:
@@ -205,8 +203,9 @@ def _update_memory_after_iteration(workspace_root: str, resp: dict[str, Any]) ->
         sig = mem.setdefault("signals", {})
         if isinstance(sig, dict):
             sig["last_step_count"] = _extract_findings(resp)["step_count"]
-            st = resp.get("state") if isinstance(resp.get("state"), dict) else {}
-            raw = st.get("steps") or []
+            from services.planning.plan_step_governance import agent_run_steps
+
+            raw = agent_run_steps(resp)
             actions: list[str] = []
             if isinstance(raw, list):
                 for e in raw:

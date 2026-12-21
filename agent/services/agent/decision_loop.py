@@ -13,6 +13,9 @@ from services.agent.turn import record_step
 
 logger = logging.getLogger(__name__)
 
+# Consecutive "think" decisions before the loop answers from what it has (see the think branch).
+_MAX_CONSECUTIVE_THINKS = 2
+
 
 def run_decision_loop(
     state: dict,
@@ -233,6 +236,8 @@ def run_decision_loop(
 
         # -- LLM decision call (skipped on the fast path above) --
         _t0 = time.perf_counter()
+        state["_allow_write"] = bool(allow_write)  # read by llm_decision's forced-first-tool check
+        state["_allow_run"] = bool(allow_run)
         decision = None if _force_reason_now else _al._llm_decision(
             goal_for_decision, state, context, active_aspect, show_thinking, conversation_history or []
         )
@@ -253,10 +258,13 @@ def run_decision_loop(
             state["effort_estimate"] = decision.get("effort_estimate")
             state["risk_estimate"] = decision.get("risk_estimate")
 
+            if decision.get("action") != "think":
+                state["_consecutive_thinks"] = 0
             if decision.get("action") == "think":
                 thought = (decision.get("thought") or "").strip()
                 state["_think_seq"] = int(state.get("_think_seq") or 0) + 1
                 _tn = int(state["_think_seq"])
+                state["_consecutive_thinks"] = int(state.get("_consecutive_thinks") or 0) + 1
                 # Count this no-progress iteration toward the spin cap (audit #3).
                 state["no_op_steps"] = int(state.get("no_op_steps", 0) or 0) + 1
                 if thought:
@@ -280,14 +288,27 @@ def run_decision_loop(
                     + "\n\n[Tool results so far]:\n"
                     + _al._format_steps(state["steps"])
                 )
-                continue
+                if int(state["_consecutive_thinks"]) < _MAX_CONSECUTIVE_THINKS:
+                    continue
+                # Enough thinking without acting: answer from what was gathered. Live (jinx-20b), "What is
+                # my favorite color code?" thought 8 times in a row (one model call each, 26-107s) until the
+                # spin cap ended it as tool_limit, a failure status that also restricts the next turn.
+                decision = {**decision, "action": "reason"}
 
-            if decision.get("action") == "reason" or state["objective_complete"]:
+            # objective_complete on a TOOL decision means "this call finishes the task", not "skip it". Live
+            # (2026-12-12, Qwen4 on llama-server): the forced write came back {"tool":"write_file", ...,
+            # "objective_complete":true}, was routed to reason, and the reply said nothing was written.
+            if decision.get("action") == "reason" or (state["objective_complete"] and decision.get("action") != "tool"):
                 intent = "reason"
             elif decision.get("action") == "none":
                 intent = "none"
             elif decision.get("action") == "tool" and decision.get("tool") and decision["tool"] in _VALID_TOOLS:
                 intent = decision["tool"]
+                # One owner for relative paths: join them to the request workspace before batching, guards,
+                # approval preview and dispatch all look at them (see services/tools/path_anchor.py).
+                from services.tools.path_anchor import anchor_relative_paths
+
+                decision = anchor_relative_paths(decision, workspace) or decision
             elif decision.get("action") == "tool":
                 try:
                     chosen = str(decision.get("tool") or "").strip()
@@ -331,12 +352,17 @@ def run_decision_loop(
         revised_objective = decision.get("revised_objective") if decision else None
         if revised_objective and isinstance(revised_objective, str) and revised_objective.strip():
             _al._emit_ux(state, ux_state_queue, _al.UX_STATE_REFRAMING_OBJECTIVE)
-            state["reflection_pending"] = True
-            state["objective"] = revised_objective.strip()
+            # No "Does this direction align with your goals?" for a reframe: the reply answers the
+            # operator's own message (reasoning_handler), and jinx-20b emitted revised_objective on plain
+            # questions, tacking that question onto e.g. a one-token answer. Kept for a real strategy change.
+            # Kept as a NOTE beside the operator's objective, never in place of it. jinx-20b often puts its
+            # ANSWER here ("The secret token in probe_token.txt is TOK-..."); overwriting state["objective"]
+            # made that the "Objective:" of every later decision and what verification/reflection judged
+            # progress against, and the operator's actual message vanished from the decision prompt.
+            state["objective_reframe"] = revised_objective.strip()[:500]
             state.setdefault("original_goal", revised_objective.strip())
             state["consecutive_no_progress"] = 0
             state["strategy_shift_count"] = 0
-            goal = state["objective"]
             # A reframe advances NONE of depth/tool_calls/blocked_calls and `continue`s, so a stuck model
             # that returns a fresh revised_objective every step would spin one decision-model call per
             # iteration until max_runtime (~15 min) — the SAME unbounded-spin hole the no_op_steps cap was
@@ -579,6 +605,7 @@ def _run_concurrent_batch(
     from services.safety.agent_safety import (
         maybe_step_tool_allowlist_refusal as _maybe_step_tool_allowlist_refusal,
     )
+    from services.tools.aspect_locks import lock_refusal as _lock_refusal
 
     _batch_tools_check = [intent] + [str(bt.get("tool") or "") for bt in _extra_batch]
     _blocked_bt = None
@@ -589,7 +616,7 @@ def _run_concurrent_batch(
         if _pbx:
             _blocked_bt = (_tcheck, _pbx)
             break
-        _alx = _maybe_step_tool_allowlist_refusal(_tcheck, cfg)
+        _alx = _maybe_step_tool_allowlist_refusal(_tcheck, cfg) or _lock_refusal(_tcheck, state, cfg)
         if _alx:
             _blocked_bt = (_tcheck, _alx)
             break

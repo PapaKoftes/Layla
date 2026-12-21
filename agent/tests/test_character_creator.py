@@ -26,8 +26,14 @@ client = TestClient(app)
 # ── Service-level tests ──────────────────────────────────────────────────────
 
 def test_all_aspects_count():
-    """Must have exactly 6 aspects."""
-    assert len(ALL_ASPECTS) == 6
+    """One per personalities/*.json (the roster is the files, not a code list)."""
+    import json
+    from pathlib import Path
+
+    on_disk = {json.loads(f.read_text(encoding="utf-8"))["id"]
+               for f in (Path(__file__).resolve().parents[2] / "personalities").glob("*.json")}
+    assert set(ALL_ASPECTS) == on_disk
+    assert len(ALL_ASPECTS) == len(on_disk) >= 7
 
 
 def test_all_aspects_are_strings():

@@ -28,16 +28,14 @@ def test_apply_content_policy_uncensored_on():
     apply_content_policy_choice(cfg, True)
     assert cfg["uncensored"] is True
     assert cfg["nsfw_allowed"] is True
-    assert cfg["knowledge_unrestricted"] is True
     assert cfg["content_policy_chosen"] is True
 
 
 def test_apply_content_policy_restricted_turns_everything_off():
-    cfg = {"uncensored": True, "nsfw_allowed": True, "knowledge_unrestricted": True}
+    cfg = {"uncensored": True, "nsfw_allowed": True}
     apply_content_policy_choice(cfg, False)
     assert cfg["uncensored"] is False
     assert cfg["nsfw_allowed"] is False
-    assert cfg["knowledge_unrestricted"] is False
     assert cfg["content_policy_chosen"] is True
 
 

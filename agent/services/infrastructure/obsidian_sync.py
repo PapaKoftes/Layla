@@ -59,11 +59,9 @@ def set_vault_path(vault_path: str) -> dict:
     _vault_config["connected"] = True
     try:
         import runtime_safety
-        cfg = runtime_safety.load_config()
-        cfg["obsidian_vault_path"] = str(vp)
-        runtime_safety.save_config(cfg)
+        runtime_safety.save_config_keys({"obsidian_vault_path": str(vp)}, editable_only=False, clamp=False)
     except Exception as e:
-        logger.debug("obsidian_sync: could not persist vault path: %s", e)
+        logger.warning("obsidian_sync: could not persist vault path: %s", e)
     logger.info("obsidian_sync: vault connected at %s", vp)
     return {"ok": True, "vault_path": str(vp)}
 

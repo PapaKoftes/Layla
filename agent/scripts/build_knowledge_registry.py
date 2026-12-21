@@ -15,17 +15,15 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from layla.memory.knowledge_packs import PRESETS  # noqa: E402
+
 PACKS_DIR = Path(__file__).resolve().parent.parent.parent / "knowledge" / "packs"
 VALID_PRIORITY = {"core", "support", "flavor"}
-VALID_ASPECT = {"", "morrigan", "nyx", "echo", "eris", "cassandra", "lilith"}
-
-PRESETS = {
-    "companion": ["core"],
-    "maker": ["core", "fabrication", "embedded", "engineering"],
-    "engineer": ["core", "engineering", "reasoning"],
-    "researcher": ["core", "research", "reasoning", "psychology"],
-    "everything": ["core", "engineering", "fabrication", "embedded", "research",
-                   "reasoning", "psychology", "ethics", "creative"],
+PERSONALITIES_DIR = Path(__file__).resolve().parent.parent.parent / "personalities"
+# Any aspect that exists (personalities/*.json), so a new aspect's pack validates without editing this file.
+VALID_ASPECT = {""} | {
+    str(json.loads(f.read_text(encoding="utf-8")).get("id") or "") for f in PERSONALITIES_DIR.glob("*.json")
 }
 
 
@@ -112,10 +110,10 @@ def main() -> int:
             "approx_bytes": total_bytes,
         }
 
-    # presets must only reference packs that exist (or are reserved for later)
+    # presets must only reference packs that exist
     for name, packs in PRESETS.items():
         for p in packs:
-            if p not in registry and p not in ("ethics", "creative"):
+            if p not in registry:
                 errors.append(f"preset {name!r} references unknown pack {p!r}")
 
     print(f"packs: {len(registry)}  | " + ", ".join(f"{k}({v['approx_bytes']//1000}KB)" for k, v in registry.items()))

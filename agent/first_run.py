@@ -81,7 +81,6 @@ DEFAULTS: dict = {
     "safe_mode": True,
     "uncensored": True,
     "nsfw_allowed": True,
-    "knowledge_unrestricted": True,
     "use_chroma": True,
     "scheduler_study_enabled": True,
     "scheduler_interval_minutes": 30,
@@ -362,7 +361,7 @@ def run() -> int:
         cfg["whisper_model"] = ask("  whisper_model (tiny|base|small|medium)", cfg.get("whisper_model", "base"))
 
     if yn("  Save a Web UI theme hint in config (optional)?", False):
-        cfg["ui_theme_preset"] = ask("  ui_theme_preset (gothic|dark|light)", "gothic").strip().lower() or "gothic"
+        cfg["ui_theme_preset"] = ask("  ui_theme_preset (dark|light|obsidian|ivory|amber|aspectual)", "dark").strip().lower() or "dark"
 
     # Persona — companion vs coder/engineer. Fixes the #1 confuser (pd01): a companion-seeker
     # otherwise lands on the coder model + blunt persona. Operator decision: the installer ASKS.
@@ -389,7 +388,7 @@ def run() -> int:
             from services.infrastructure.setup_engine import apply_content_policy_choice
             apply_content_policy_choice(cfg, _allow)
         except Exception:
-            cfg["uncensored"] = cfg["nsfw_allowed"] = cfg["knowledge_unrestricted"] = bool(_allow)
+            cfg["uncensored"] = cfg["nsfw_allowed"] = bool(_allow)
             cfg["content_policy_chosen"] = True
 
     save_config(cfg)

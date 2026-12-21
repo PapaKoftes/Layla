@@ -1,7 +1,7 @@
 ---
 priority: support
 domain: embedded
-aspect: morrigan
+aspect: brigid
 summary: Systematic bring-up (power→clock→blink→serial→peripheral), meters/analyzers/scopes, noise, brown-outs, HW vs FW.
 ---
 

@@ -82,3 +82,30 @@ def test_disabled_via_config(isolated_db):
     with patch("runtime_safety.load_config", return_value={"memory_consistency_guard_enabled": False}):
         assert check_and_flag("The cache TTL is 120 seconds", new_id=1) is None
     assert list_conflicts() == []
+
+
+def _flagged(first: str, second: str) -> tuple[int, int, int]:
+    from services.memory.consistency_guard import check_and_flag
+    old, new = _insert(first), _insert(second)
+    return old, new, check_and_flag(second, new_id=new)["conflict_id"]
+
+
+def _left() -> set[int]:
+    with _conn() as db:
+        return {r[0] for r in db.execute("SELECT id FROM learnings").fetchall()}
+
+
+@pytest.mark.parametrize("keep,left", [("new", "new"), ("existing", "old"), ("both", "both"), (None, "both")])
+def test_settling_a_conflict_forgets_only_the_memory_that_lost(isolated_db, keep, left):
+    from fastapi.testclient import TestClient
+
+    import main
+    from services.memory.consistency_guard import list_conflicts
+    tc = TestClient(main.app, client=("127.0.0.1", 5000))
+    old, new, cid = _flagged("The retry limit is 3 attempts before giving up", "The retry limit is 5 attempts before giving up")
+    assert _left() == {old, new}, "PROBE BROKEN"
+    assert tc.post(f"/memory/conflicts/{cid}/resolve", json={"keep": "neither"}).status_code == 400
+    r = tc.post(f"/memory/conflicts/{cid}/resolve", **({"json": {"keep": keep}} if keep else {}))
+    assert r.json() == {"ok": True} and list_conflicts() == []
+    assert _left() == {"new": {new}, "old": {old}, "both": {old, new}}[left]
+    assert tc.post(f"/memory/conflicts/{cid}/resolve", json={"keep": "new"}).status_code == 404  # settled: deletes nothing more

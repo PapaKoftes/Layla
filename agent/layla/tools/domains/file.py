@@ -58,11 +58,13 @@ TOOLS = {
         "dangerous": True, "require_approval": True, "risk_level": "medium",
         "category": "system",
         "description": "Read the current contents of the system clipboard.",
+        "requires": "pyperclip",
     },
     "clipboard_write": {
         "dangerous": False, "require_approval": True, "risk_level": "medium",
         "category": "system",
         "description": "Write text to the system clipboard, replacing its current contents.",
+        "requires": "pyperclip",
     },
     "search_replace": {
         "dangerous": True, "require_approval": True, "risk_level": "medium",
@@ -129,6 +131,7 @@ TOOLS = {
         "dangerous": False, "require_approval": False, "risk_level": "low",
         "category": "filesystem",
         "description": "Extract text content from a PowerPoint (.pptx) presentation, slide by slide.",
+        "requires": "pptx",
     },
     "read_notebook": {
         "dangerous": False, "require_approval": False, "risk_level": "low",

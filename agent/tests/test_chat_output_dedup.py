@@ -132,8 +132,8 @@ class TestAspectTagStripping:
 
     def test_stream_marker_re_covers_aspect_names(self):
         from services.agent import response_builder as rb
-        assert rb._STREAM_MARKER_RE.search("[⚔ MORRIGAN]")
-        assert rb._STREAM_MARKER_RE.search("[✦ NYX] hello")
+        assert rb.stream_marker_re().search("[⚔ MORRIGAN]")
+        assert rb.stream_marker_re().search("[✦ NYX] hello")
 
     def test_invented_allcaps_marker_stripped(self):
         from services.agent.response_builder import strip_junk_from_reply

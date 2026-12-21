@@ -1,7 +1,7 @@
 ---
 priority: support
 domain: embedded
-aspect: morrigan
+aspect: brigid
 summary: Reading pots/temp/ToF/IMU/encoders, driving LEDs/relays/servos/steppers/motors, MOSFETs, flyback diodes, filtering.
 ---
 

@@ -69,19 +69,16 @@ def test_font_size_is_accepted_and_persisted(temp_config):
     assert stored["ui_animation_level"] == "reduced"
 
 
-def test_the_other_four_controls_save_too(temp_config):
+def test_the_other_controls_save_too(temp_config):
     """The unreported fifth layer: these were rendered but read by no JS and saved by nothing."""
     from services.infrastructure.route_helpers import sync_save_appearance
 
     res = sync_save_appearance({
-        "ui_avatar_seed": "abc",
-        "ui_avatar_style": "rings",
         "chat_lite_mode": True,
         "ui_decision_trace_enabled": True,
     })
     assert res["ok"] is True and res["rejected"] == []
     stored = json.loads(temp_config.read_text(encoding="utf-8"))
-    assert stored["ui_avatar_seed"] == "abc"
     assert stored["chat_lite_mode"] is True
 
 

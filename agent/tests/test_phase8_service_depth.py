@@ -239,9 +239,12 @@ class TestAutoExtractLearnings:
 
 class TestAspectLearningType:
     def test_all_aspects_covered(self):
-        from services.infrastructure.outcome_writer import _ASPECT_LEARNING_TYPE
-        expected = {"morrigan", "nyx", "echo", "eris", "lilith", "cassandra"}
-        assert expected == set(_ASPECT_LEARNING_TYPE.keys())
+        # Each aspect's file names the kind of learning its recall leans toward; a new aspect must too.
+        from services.personality.aspect_data import aspect_value, builtin_aspect_ids
+        ids = list(builtin_aspect_ids())
+        assert len(ids) >= 7, ids
+        missing = [a for a in ids if not aspect_value(a, "learning_type", default=None)]
+        assert not missing, f"no learning_type in personalities/*.json for {missing}"
 
 
 # ============================================================================

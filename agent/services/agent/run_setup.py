@@ -127,6 +127,20 @@ def setup_autonomous_run(
 
     def _emit_run_telemetry(st: dict, success: bool) -> None:
         try:
+            if runtime_safety.load_config().get("run_budget_summary_log_enabled", True):
+                from services.observability import log_run_budget_summary
+
+                st["run_budget_summary"] = {
+                    "duration_ms": round(max(0.0, (time.time() - _run_t0) * 1000.0)),
+                    "tool_calls": int(st.get("tool_calls") or 0),
+                    "steps": len(st.get("steps") or []),
+                    "reasoning_mode": str(st.get("reasoning_mode") or "light"),
+                    "status": "ok" if success else "error",
+                }
+                log_run_budget_summary(**st["run_budget_summary"])
+        except Exception as _bs_e:
+            logger.debug("run budget summary skipped: %s", _bs_e)
+        try:
             _cfg_t = runtime_safety.load_config()
             if not _cfg_t.get("telemetry_enabled", True):
                 return
@@ -177,7 +191,10 @@ def setup_autonomous_run(
     # 3. System overload check + early return
     # ------------------------------------------------------------------
     import orchestrator
+    from services.agent.goal_context import set_previous_message
     from services.infrastructure.resource_manager import PRIORITY_CHAT
+
+    set_previous_message(conversation_history, goal)
 
     def _overloaded_now() -> bool:
         try:
@@ -705,11 +722,36 @@ def _run_planning_block(
         _cs_f = float(_cs) if _cs is not None else 0.0
     except (TypeError, ValueError):
         _cs_f = 0.0
+    # complexity_score has a 0.6 FLOOR for anything the keyword router calls "coding", and reasoning_depth is
+    # "deep" for any coding keyword ("What is my favorite color code?", "Run the shell command: git --version").
+    # Both pick an execution mode; neither is evidence a request needs a multi-step plan. Forcing a plan needs a
+    # genuinely long request; explicit planning requests ("analyze/implement/research ...") still plan through
+    # should_plan. (Until the planner's JSON parsing was fixed every plan came back empty, so this path had never
+    # actually run; with real steps it turned one-line questions into slow nested multi-run plans.)
+    # Judge the OPERATOR's words, not the enriched goal. Live sweep (Qwen4, 2026-12-15): "Summarize in 2
+    # sentences: ..." and "Analyze the G-code in part.gcode." were planned - the workspace line and retrieved
+    # memories made the goal long and full of keywords - and every step failed, 3-5 minutes each, with a list of
+    # "step_failed" lines as the reply. Same flaw tool routing had (services/agent/llm_decision.py).
+    _op_goal = goal
+    try:
+        from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+        _orig = (state.get("original_goal") or "").strip()
+        _op_goal = strip_enrichment_prefix(_orig if _orig and (goal or "").startswith(_orig) else goal) or goal
+    except Exception as _e:
+        logger.debug("planning: operator text unavailable: %s", _e)
+    _len_score = min(1.0, (len(_op_goal or "") + len(context or "")) / 1200.0)
     _force_plan = (
         _cs_f >= _thr
-        and not _is_lightweight_chat_turn(goal, reasoning_mode)
+        and _len_score >= _thr
+        and not _is_lightweight_chat_turn(_op_goal, reasoning_mode)
     )
-    _non_trivial = bool(should_plan(goal, cfg, plan_depth=plan_depth, state=state) or _force_plan)
+    # A plan STEP never plans again. Steps carry plan_depth >= 1; the force-plan path above ignored depth and
+    # should_plan allowed nesting to max_plan_depth, so a step re-planned itself into a plan of steps that
+    # re-planned again (live: /plans/{id}/execute ran three nested levels of plans and never finished).
+    if int(plan_depth or 0) >= 1:
+        return None
+    _non_trivial = bool(should_plan(_op_goal, cfg, plan_depth=plan_depth, state=state) or _force_plan)
     # A self-contained general question (how-to / explain / code-gen with no concrete file/repo)
     # is answered directly by the streamed reason path. Never route it into multi-step planning
     # + tools — on a small local model that thrashes to the tool limit and cannot stream, so the
@@ -718,7 +760,7 @@ def _run_planning_block(
     # answerable from the model alone by definition, so a plan is never the right route.
     try:
         from services.agent.response_builder import is_self_contained_question as _isq
-        if _isq(goal or ""):
+        if _isq(_op_goal or ""):
             return None
     except Exception as _e:
         logger.debug("self-contained plan-skip check failed: %s", _e)
@@ -835,6 +877,10 @@ def _run_planning_block(
             ux_state_queue=ux_state_queue,
             research_mode=research_mode,
             conversation_id=_run_cid,
+            # These steps run while THIS run holds the run slot and workspace lock (on this thread); taking
+            # them again from the step threads deadlocked the server on every planned turn (live: "Run the
+            # shell command: git --version" hung forever once the planner returned real steps).
+            nested_plan_step=True,
         )
         if _model_override:
             _exec_common["model_override"] = _model_override
@@ -873,6 +919,16 @@ def _run_planning_block(
                 logger.debug("agent_loop: %s", e)
             goal = state.get("original_goal") or goal
             continue
+        # A plan in which NOTHING worked is not an answer. Live sweep (2026-12-15): the operator got only
+        # "1. ...: step_failed / 2. ...: step_failed" after minutes of retries. Hand the turn to the normal loop,
+        # which answers (or uses a tool) directly.
+        _done = plan_result.get("steps_done") if isinstance(plan_result, dict) else None
+        if isinstance(_done, list) and _done and all(
+            isinstance(s, dict) and s.get("result_status") in ("step_failed", "error") for s in _done
+        ):
+            logger.info("plan: no step succeeded (%d steps); answering without the plan", len(_done))
+            state["plan_failed_fallback"] = True
+            return None
         log_agent_plan_completed(steps=len(plan_result.get("steps_done", [])))
         _emit_run_telemetry(state, True)
         # Maturity: award XP for successful plan execution

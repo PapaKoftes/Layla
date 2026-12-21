@@ -324,7 +324,13 @@ def plot_chart(
     - pie: {"labels": [...], "values": [...]}
     - histogram: {"values": [...], "bins": 20}
     - heatmap: {"matrix": [[...], ...], "row_labels": [...], "col_labels": [...]}
+    A bare list of numbers is accepted as {"values": [...]} (a model often passes one; it used to fail with
+    "'list' object has no attribute 'get'").
     """
+    if isinstance(data, (list, tuple)):
+        data = {"values": list(data)}
+    if not isinstance(data, dict):
+        return {"ok": False, "error": "data must be an object like {\"labels\": [...], \"values\": [...]} or a list of numbers"}
     try:
         import matplotlib
         matplotlib.use("Agg")  # non-interactive backend, always safe
@@ -698,37 +704,54 @@ def classify_text(text: str, labels: list | None = None, threshold: float = 0.0)
     top = max(scores_norm, key=lambda x: scores_norm[x])
     return {"ok": True, "method": "keyword-fallback", "text_preview": text[:80], "scores": scores_norm, "top": top}
 
+def _translate_mymemory(text: str, target_lang: str, source_lang: str) -> str:
+    """MyMemory's free API (no key; takes ISO 639-1 codes and 'autodetect'). Raises on any failure."""
+    import json as _json
+    import urllib.parse
+    import urllib.request
+
+    src = "autodetect" if source_lang in ("", "auto") else source_lang
+    out = []
+    for i in range(0, len(text), 480):  # the free tier caps a request at 500 bytes of query text
+        q = urllib.parse.urlencode({"q": text[i:i + 480], "langpair": f"{src}|{target_lang}"})
+        req = urllib.request.Request("https://api.mymemory.translated.net/get?" + q, headers={"User-Agent": "Layla/1.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = _json.loads(resp.read())
+        if int(data.get("responseStatus") or 0) != 200:
+            raise RuntimeError(str(data.get("responseDetails") or data.get("responseStatus"))[:200])
+        out.append((data.get("responseData") or {}).get("translatedText") or "")
+    return " ".join(x for x in out if x)
+
+
 def translate_text(text: str, target_lang: str = "en", source_lang: str = "auto") -> dict:
     """
-    Translate text. Uses deep-translator (Google backend) if installed.
-    Falls back to LibreTranslate public API (rate-limited, no key required).
+    Translate text. Tries Google (via deep-translator, if installed), then MyMemory's free API - each is a
+    free public service that throttles on its own schedule, so one failing must not end the attempt.
     target_lang: ISO 639-1 code (en, fr, de, es, zh, ja, ar, ru, pt, it, ko)
     source_lang: ISO 639-1 code or 'auto'
     """
+    if not (text or "").strip():
+        return {"ok": False, "error": "Empty text"}
+    failures: list[str] = []
     try:
         from deep_translator import GoogleTranslator
-        src = source_lang if source_lang != "auto" else "auto"
-        translator = GoogleTranslator(source=src, target=target_lang)
-        chunks = [text[i:i+4999] for i in range(0, len(text), 4999)]
-        translated_chunks = [translator.translate(chunk) for chunk in chunks]
-        translated = " ".join(c for c in translated_chunks if c)
-        return {"ok": True, "method": "google-translate", "source_lang": source_lang, "target_lang": target_lang, "translated": translated, "original_chars": len(text)}
+
+        translator = GoogleTranslator(source=source_lang or "auto", target=target_lang)
+        chunks = [text[i:i + 4999] for i in range(0, len(text), 4999)]
+        translated = " ".join(c for c in (translator.translate(chunk) for chunk in chunks) if c)
+        return {"ok": True, "method": "google-translate", "source_lang": source_lang, "target_lang": target_lang,
+                "translated": translated, "original_chars": len(text)}
     except ImportError:
-        pass
-    # Fallback: LibreTranslate public API
+        failures.append("google: deep-translator not installed")
+    except Exception as e:  # rate limit / network / service error: try the next service
+        failures.append(f"google: {e}"[:200])
     try:
-        import json as _json
-        import urllib.request
-        payload = _json.dumps({"q": text[:2000], "source": source_lang if source_lang != "auto" else "en", "target": target_lang, "format": "text"}).encode()
-        req = urllib.request.Request(
-            "https://libretranslate.com/translate", data=payload,
-            headers={"Content-Type": "application/json"}, method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = _json.loads(resp.read())
-            return {"ok": True, "method": "libretranslate-public", "source_lang": source_lang, "target_lang": target_lang, "translated": data.get("translatedText", ""), "original_chars": len(text)}
+        translated = _translate_mymemory(text, target_lang, source_lang)
+        return {"ok": True, "method": "mymemory", "source_lang": source_lang, "target_lang": target_lang,
+                "translated": translated, "original_chars": len(text)}
     except Exception as e:
-        return {"ok": False, "error": f"Translation requires deep-translator: pip install deep-translator. Error: {e}"}
+        failures.append(f"mymemory: {e}"[:200])
+    return {"ok": False, "error": "every translation service failed: " + " | ".join(failures)}
 
 def text_stats(text: str) -> dict:
     """
@@ -779,8 +802,6 @@ def embedding_generate(text: str | list, normalize: bool = True) -> dict:
     Returns: embedding(s) as list of floats, dimension, model name.
     """
     try:
-        agent_dir = Path(__file__).resolve().parent.parent.parent
-        sys.path.insert(0, str(agent_dir))
         from layla.memory.vector_store import _get_embedder
         embedder = _get_embedder()
         is_batch = isinstance(text, list)
@@ -863,7 +884,7 @@ def sentiment_timeline(texts: list, labels: list | None = None) -> dict:
 
 def plot_scatter(x: list, y: list, labels: list | None = None, title: str = "", xlabel: str = "", ylabel: str = "", show_regression: bool = True, output_path: str = "") -> dict:
     """
-    Scatter plot with optional linear regression line and RÂ² annotation.
+    Scatter plot with optional linear regression line and R² annotation.
     x, y: numeric lists. labels: optional point annotations. show_regression: draw best-fit line.
     """
     try:
@@ -882,7 +903,7 @@ def plot_scatter(x: list, y: list, labels: list | None = None, title: str = "", 
             xl = _np.linspace(xa.min(), xa.max(), 100)
             ax.plot(xl, m*xl+b, "r--", alpha=0.7, linewidth=1.5)
             corr = _np.corrcoef(xa, ya)[0, 1]
-            ax.annotate(f"RÂ²={corr**2:.4f}  y={m:.3f}x+{b:.3f}", xy=(0.05, 0.95), xycoords="axes fraction", fontsize=9, color="red")
+            ax.annotate(f"R²={corr**2:.4f}  y={m:.3f}x+{b:.3f}", xy=(0.05, 0.95), xycoords="axes fraction", fontsize=9, color="red")
         ax.set_title(title or "Scatter Plot", fontsize=13)
         ax.set_xlabel(xlabel or "x")
         ax.set_ylabel(ylabel or "y")
@@ -942,7 +963,7 @@ def tool_chain_plan(goal: str, context: str = "") -> dict:
     """
     Plan a multi-step tool execution sequence for a given goal using intent detection.
     Returns an ordered list of tools with purpose descriptions.
-    This is a heuristic planner â€” the LLM adapts and executes the plan.
+    This is a heuristic planner — the LLM adapts and executes the plan.
     """
     goal_lower = (goal + " " + context).lower()
     INTENT_PLANS = {
@@ -1003,5 +1024,5 @@ def tool_chain_plan(goal: str, context: str = "") -> dict:
     if not best_plan:
         best_plan = [{"step": 1, "tool": "tool_recommend", "purpose": "Find best tools"}, {"step": 2, "tool": "ddg_search", "purpose": "Gather information"}, {"step": 3, "tool": "save_note", "purpose": "Store findings"}]
     valid_plan = [s for s in best_plan if s["tool"] in TOOLS]
-    return {"ok": True, "goal": goal, "detected_intent": best_intent, "plan": valid_plan, "step_count": len(valid_plan), "note": "Heuristic plan â€” LLM will adapt based on results at each step"}
+    return {"ok": True, "goal": goal, "detected_intent": best_intent, "plan": valid_plan, "step_count": len(valid_plan), "note": "Heuristic plan — LLM will adapt based on results at each step"}
 

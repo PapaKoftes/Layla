@@ -445,31 +445,33 @@ async def update_learning(learning_id: int, request: Request):
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 
+def _forget_learning(learning_id: int) -> bool:
+    """Delete a learning and its embedding; False when there is no such learning."""
+    from layla.memory.db_connection import _conn
+    from layla.memory.migrations import migrate
+
+    migrate()
+    with _conn() as db:
+        row = db.execute("SELECT embedding_id FROM learnings WHERE id=?", (learning_id,)).fetchone()
+        cur = db.execute("DELETE FROM learnings WHERE id=?", (learning_id,))
+        db.commit()
+    if cur.rowcount == 0:
+        return False
+    if row and row[0]:
+        try:
+            from layla.memory.vector_store import delete_learning_embedding
+            delete_learning_embedding(str(row[0]))
+        except Exception as e:
+            logger.debug("embedding of learning %s not removed: %s", learning_id, e)
+    return True
+
+
 @router.delete("/{learning_id}")
 async def delete_learning(learning_id: int):
     """Delete a learning by id. Also removes its Chroma embedding if one exists."""
     try:
-        import sys
-        sys.path.insert(0, str(AGENT_DIR))
-        from layla.memory.db_connection import _conn
-        from layla.memory.migrations import migrate
-
-        migrate()
-        with _conn() as db:
-            row = db.execute(
-                "SELECT embedding_id FROM learnings WHERE id=?", (learning_id,)
-            ).fetchone()
-            cur = db.execute("DELETE FROM learnings WHERE id=?", (learning_id,))
-            db.commit()
-        if cur.rowcount == 0:
+        if not _forget_learning(learning_id):
             return JSONResponse({"ok": False, "error": "not found"}, status_code=404)
-        eid = (row["embedding_id"] if row and hasattr(row, "keys") else (row[0] if row else None)) or ""
-        if eid:
-            try:
-                from layla.memory.vector_store import delete_learning_embedding
-                delete_learning_embedding(str(eid))
-            except Exception:
-                pass
         return {"ok": True}
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
@@ -483,8 +485,18 @@ def memory_conflicts(unresolved_only: bool = Query(True), limit: int = Query(50,
 
 
 @router.post("/conflicts/{conflict_id}/resolve")
-def resolve_memory_conflict(conflict_id: int):
-    """Mark a flagged conflict as reconciled/dismissed."""
-    from services.memory.consistency_guard import resolve_conflict
-    ok = resolve_conflict(conflict_id)
-    return JSONResponse({"ok": ok}, status_code=200 if ok else 404)
+def resolve_memory_conflict(conflict_id: int, body: dict | None = None):
+    """Settle a flagged conflict: {"keep": "new" | "existing"} forgets the other memory, "both" (default) keeps both."""
+    from services.memory.consistency_guard import list_conflicts, resolve_conflict
+    keep = str((body or {}).get("keep") or "both")
+    if keep not in ("both", "new", "existing"):
+        return JSONResponse({"ok": False, "error": "keep must be new, existing or both"}, status_code=400)
+    row = next((c for c in list_conflicts(limit=500) if c["id"] == conflict_id), None)
+    if row is None:
+        return JSONResponse({"ok": False, "error": "not found"}, status_code=404)
+    loser = {"new": row["existing_id"], "existing": row["new_id"]}.get(keep)
+    if keep != "both" and loser is None:
+        return JSONResponse({"ok": False, "error": "that memory is not stored on its own"}, status_code=409)
+    if loser is not None:
+        _forget_learning(int(loser))  # already gone is fine: the conflict is settled either way
+    return {"ok": resolve_conflict(conflict_id)}

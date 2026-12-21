@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="none"/>
+  <g stroke="rgba(255,255,255,0.10)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- drawing-board grid -->
+    <path d="M0 128h512M0 256h512M0 384h512" opacity="0.35"/>
+    <path d="M128 0v512M256 0v512M384 0v512" opacity="0.28"/>
+
+    <!-- pocket toolpath -->
+    <path d="M280 40h184v136H280zM300 60h144v96H300zM320 80h104v56H320zM340 100h64v16h-64z"/>
+
+    <!-- gears: pitch circle, bore, toothed rim -->
+    <circle cx="132" cy="140" r="72" stroke-width="12" stroke-dasharray="18.8 18.9" stroke-linecap="butt"/>
+    <circle cx="132" cy="140" r="64"/>
+    <circle cx="132" cy="140" r="18"/>
+    <circle cx="372" cy="372" r="92" stroke-width="12" stroke-dasharray="18 18.1" stroke-linecap="butt"/>
+    <circle cx="372" cy="372" r="84"/>
+    <circle cx="372" cy="372" r="24"/>
+
+    <!-- dimension line -->
+    <path d="M60 244v24M204 244v24M60 256h144M60 256l12-6M60 256l12 6M204 256l-12-6M204 256l-12 6"/>
+
+    <!-- anvil -->
+    <path d="M56 388h168q-10 28-52 32v28h24v24H84v-24h24v-28q-42-4-52-32z" opacity="0.85"/>
+  </g>
+</svg>

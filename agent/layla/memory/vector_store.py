@@ -219,6 +219,21 @@ def embedder_status() -> dict[str, Any]:
     }
 
 
+def _local_model_path(repo_id: str) -> str:
+    """The cached local snapshot of a HuggingFace model if present, else the repo id (first-run download).
+
+    from_pretrained(<repo id>) asks huggingface.co for the latest revision on EVERY process start even when
+    the files are cached ("Fetching 10 files" in the startup log) — an outbound call per launch from an app
+    that promises no cloud, and a stall when offline. Loading the cached snapshot path makes no request.
+    """
+    try:
+        from huggingface_hub import snapshot_download
+
+        return snapshot_download(repo_id, local_files_only=True)
+    except Exception:
+        return repo_id
+
+
 def _get_embedder():
     """
     Load the embedding model once. Preference order:
@@ -255,7 +270,7 @@ def _get_embedder():
                 from model2vec import StaticModel
 
                 _m2v_name = EMBED_MODEL_STATIC
-                _static = StaticModel.from_pretrained(_m2v_name)
+                _static = StaticModel.from_pretrained(_local_model_path(_m2v_name))
                 _embedder = _Model2VecAdapter(_static)
                 _embedder_dim = int(_embedder.encode(["dimension probe"]).shape[1])
                 _current_model_name = _m2v_name
@@ -271,7 +286,7 @@ def _get_embedder():
             _record_embedder_failure(_st_err)
             raise
         try:
-            model = SentenceTransformer(EMBED_MODEL_QUALITY, trust_remote_code=True)
+            model = SentenceTransformer(_local_model_path(EMBED_MODEL_QUALITY), trust_remote_code=True)
             _embedder_dim = 768
             _current_model_name = EMBED_MODEL_QUALITY
             log.info("Embedding model: nomic-embed-text-v1.5 (768d)")
@@ -408,6 +423,19 @@ def embed_batch(texts: list[str]) -> list:
     return [v.astype("float32") for v in vecs]
 
 
+def chroma_client(path):
+    """The ONE place a ChromaDB client is built. chromadb's default Settings enable anonymized product
+    telemetry (PostHog) — an outbound call per client start / collection op, which VALUES.md forbids.
+    It only failed by accident (posthog API drift), so turn it off explicitly for every client."""
+    import chromadb
+    from chromadb.config import Settings
+
+    # With telemetry off chromadb sets posthog.disabled, but posthog>=6 changed capture()'s signature, so
+    # chromadb still logs a TypeError per event ("capture() takes 1 positional argument") — noise, not a send.
+    logging.getLogger("chromadb.telemetry.product.posthog").setLevel(logging.CRITICAL)
+    return chromadb.PersistentClient(path=str(path), settings=Settings(anonymized_telemetry=False))
+
+
 def _get_chroma_collection():
     """Get or initialize ChromaDB learnings collection. Thread-safe with RLock."""
     global _chroma_collection, _chroma_lock
@@ -427,8 +455,7 @@ def _get_chroma_collection():
             _chroma_collection = get_fallback_collection("learnings", _chroma_path())
             logger.info("vector_store: chromadb absent — using compiler-free fallback store (learnings)")
             return _chroma_collection
-        import chromadb
-        client = chromadb.PersistentClient(path=str(_chroma_path()))
+        client = chroma_client(_chroma_path())
         _chroma_collection = client.get_or_create_collection(
             name="learnings",
             metadata={"hnsw:space": "cosine"},
@@ -471,9 +498,7 @@ def rebuild_collection() -> dict:
     """
     global _chroma_collection
     try:
-        import chromadb
-
-        client = chromadb.PersistentClient(path=str(_chroma_path()))
+        client = chroma_client(_chroma_path())
         try:
             client.delete_collection("learnings")
             logger.info("ChromaDB: deleted old 'learnings' collection for rebuild")
@@ -664,8 +689,7 @@ def _get_knowledge_collection():
             _knowledge_collection = get_fallback_collection("knowledge", _chroma_path())
             logger.info("vector_store: chromadb absent — using compiler-free fallback store (knowledge)")
             return _knowledge_collection
-        import chromadb
-        client = chromadb.PersistentClient(path=str(_chroma_path()))
+        client = chroma_client(_chroma_path())
         _knowledge_collection = client.get_or_create_collection(name="knowledge", metadata={"hnsw:space": "cosine"})
         return _knowledge_collection
 
@@ -948,6 +972,16 @@ def _search_hybrid_weighted(query: str, k: int, *, coding_boost: bool = False) -
 
 
 def search_hybrid(query: str, k: int = 5, *, coding_boost: bool = False) -> list[dict]:
+    """Hybrid search without Layla's own reflection rows. The SQL/BM25 side already excluded them; the vector side
+    did not, so live (Qwen4) "Recall what you remember about aluminum" listed "Reflection (Recall what you remember
+    about aluminum.): Worked: ..." rows instead of memories."""
+    from layla.memory.internal_rows import is_internal_learning
+
+    found = _search_hybrid_all(query, k * 2 + 4, coding_boost=coding_boost) if k > 0 else []
+    return [r for r in found if not is_internal_learning(r)][:k]
+
+
+def _search_hybrid_all(query: str, k: int = 5, *, coding_boost: bool = False) -> list[dict]:
     """
     Hybrid BM25 + dense vector search fused via Reciprocal Rank Fusion.
     BM25 catches exact keyword/code matches; vector catches semantic similarity.
@@ -1004,6 +1038,17 @@ def search_with_hyde(query: str, k: int = 5, fallback: bool = True) -> list[dict
     Dramatically improves recall when query phrasing doesn't match document language.
     Falls back to standard dense search if LLM is unavailable or too slow.
     """
+    # Nothing to search, nothing to generate: live, every turn on a fresh install paid this extra model call
+    # (a 120-token reply) for a vector store with no rows. And ask about the operator's words, not the
+    # "[Active workspace: <path>]" line in front of them.
+    try:
+        if not _vector_enabled() or _get_chroma_collection().count() == 0:
+            return search_similar(embed(query), k=k) if fallback and _vector_enabled() else []
+        from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+        query = strip_enrichment_prefix(query) or query
+    except Exception as _exc:
+        logger.debug("hyde precheck: %s", _exc)
     try:
         from services.llm.llm_gateway import run_completion
         hyp_prompt = (
@@ -1230,6 +1275,11 @@ def search_memories_full(
             results = _reciprocal_rank_fusion([results, fts_hits], k=20)
     except Exception as _exc:
         logger.debug("vector_store:L590: %s", _exc, exc_info=False)
+    # HyDE and FTS hits join after search_hybrid's filter: drop Layla's own reflection rows here too (live, one
+    # still came back at #7 of "What do you know about fixture plate?").
+    from layla.memory.internal_rows import is_internal_learning
+
+    results = [r for r in results if not is_internal_learning(r)]
 
     # Step 2b: light rerank → top 10 (reduce before expensive cross-encoder)
     light_k = min(cross_encoder_limit, 10)
@@ -1453,9 +1503,11 @@ def _parse_knowledge_front_matter(text: str) -> dict[str, object]:
                     out["priority"] = val_l
                 elif key == "domain":
                     out["domain"] = val_l[:100]
-                elif key == "aspects":
-                    parts = [p.strip().lower() for p in raw_val.split(",") if p.strip()]
-                    out["aspects"] = parts[:20]
+                elif key in ("aspects", "aspect"):
+                    # Pack docs and the per-aspect docs say "aspect:" (singular). Only "aspects:" was read, so
+                    # those were never tied to their aspect and got no aspect boost in retrieval.
+                    parts = [p.split("#", 1)[0].strip().lower() for p in raw_val.split(",") if p.strip()]
+                    out["aspects"] = [p for p in parts if p and p != '""'][:20]
                 elif key == "difficulty" and val_l in ("beginner", "intermediate", "advanced"):
                     out["difficulty"] = val_l
                 elif key == "related":

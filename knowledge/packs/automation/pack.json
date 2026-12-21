@@ -1,0 +1,12 @@
+{
+  "id": "automation",
+  "title": "CAD, Printing & Automation",
+  "aspect": "brigid",
+  "summary": "CAD and DFM, fits and tolerances, 3D printing, PLC, OPC UA, robots.",
+  "docs": [
+    "3d-printing.md",
+    "cad-dfm-and-tolerances.md",
+    "plc-opcua-and-robots.md"
+  ],
+  "approx_bytes": 9729
+}

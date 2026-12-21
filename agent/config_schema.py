@@ -79,11 +79,6 @@ EDITABLE_SCHEMA: list[dict[str, Any]] = [
     # hand-editing runtime_config.json — could switch them on. Four had no writer at all. Rank
     # was never meant to gate features (it is a familiarity display), so the overlay is gone and
     # these are ordinary settings. They are OFF by default and stay off until asked for here.
-    #
-    # NOT LISTED, DELIBERATELY: `autonomous_research_mode`. It has a default and had a rank-3
-    # gate, but nothing in the repo READS it (maturity_engine:389 already recorded this when it
-    # dropped the matching unlock row). A switch for an inert key is a fake control, which is the
-    # same defect as a fake gate. Wire a reader first, then add it here.
     {
         "key": "inline_initiative_enabled",
         "type": "boolean",
@@ -229,9 +224,13 @@ EDITABLE_SCHEMA: list[dict[str, Any]] = [
         "hint": "Allow adult/NSFW content in system policy when combined with uncensored; use @lilith + register keywords per message for Lilith NSFW mode.",
     },
     {"key": "enable_cot", "type": "boolean", "category": "safety", "default": True, "hint": "Chain-of-thought reasoning."},
-    {"key": "deliberation_enabled", "type": "boolean", "category": "safety", "default": False, "hint": "Multi-aspect debate prompt: all six aspects weigh in before answering. Off by default — small models render the six scaffold lines as ~6 stitched answers. Leave off for normal single-voice chat."},
-    {"key": "deliberation_mode", "type": "string", "category": "safety", "options": ["solo", "auto", "debate", "council", "tribunal"], "default": "auto", "hint": "Multi-aspect deliberation: solo=one voice, auto=detect complexity, debate=2, council=3, tribunal=all 6."},
-    {"key": "enable_self_reflection", "type": "boolean", "category": "safety", "default": True, "hint": "Post-response self-reflection. NOTE: hardware auto-tune manages this per tier and reverts it to off on the weakest (potato) tier — lock it via auto_tune_locked_keys or turn off auto_tune_enabled to force a manual value."},
+    {"key": "aspect_lanes_enabled", "type": "boolean", "category": "safety", "default": True, "hint": "Expert lanes: each aspect answers as an expert only in her own field. Questions go to the field's owner; an aspect asked outside her field says so and offers to switch."},
+    {"key": "aspect_council_enabled", "type": "boolean", "category": "safety", "default": True, "hint": "When a judgement question spans two or more fields, the owning aspects each give their position and say where they disagree."},
+    {"key": "aspect_lane_model_enabled", "type": "boolean", "category": "safety", "default": True, "hint": "When the words of a question don't make its field clear, ask the model which aspect it belongs to (about 0.4 s; only with a model server such as Basalt)."},
+    {"key": "aspect_knowledge_research_enabled", "type": "boolean", "category": "memory", "default": True, "hint": "When you create an aspect with fields of expertise, research them on the web and write her a cited knowledge base (knowledge/aspects)."},
+    {"key": "deliberation_enabled", "type": "boolean", "category": "safety", "default": False, "hint": "Multi-aspect debate prompt: every aspect weighs in before answering. Off by default — small models render the scaffold lines as stitched answers. Leave off for normal single-voice chat."},
+    {"key": "deliberation_mode", "type": "string", "category": "safety", "options": ["solo", "auto", "debate", "council", "tribunal"], "default": "auto", "hint": "Multi-aspect deliberation: solo=one voice, auto=detect complexity, debate=2, council=3, tribunal=every aspect."},
+    {"key": "enable_self_reflection", "type": "boolean", "category": "safety", "default": False, "hint": "After an answer of some length that used no tools, let the model check it once for factual errors and add what it doubts as a labelled second look. It finds real mistakes but is sometimes wrong itself, so it is off by default. Not used in the low performance mode."},
     {
         "key": "direct_feedback_enabled",
         "type": "boolean",
@@ -287,8 +286,9 @@ EDITABLE_SCHEMA: list[dict[str, Any]] = [
         "key": "ui_theme_preset",
         "type": "string",
         "category": "core",
+        "options": ["", "dark", "light", "obsidian", "ivory", "amber", "aspectual"],
         "default": "",
-        "hint": "Optional UI theme preset (applied on load). Leave blank for default.",
+        "hint": "Theme for a browser in which none has been picked yet. A theme picked in the UI wins.",
     },
     {
         "key": "wizard_complete",
@@ -385,6 +385,15 @@ EDITABLE_SCHEMA: list[dict[str, Any]] = [
         "hint": "When remote_enabled, max requests per minute per non-localhost IP (0 = unlimited).",
     },
     {"key": "llama_server_url", "type": "string", "category": "remote", "hint": "External llama.cpp / OpenAI-compatible server URL (vLLM, LiteLLM, OpenRouter, etc.). Overrides local model."},
+    {"key": "model_server_enabled", "type": "boolean", "category": "remote", "default": False, "hint": "Layla starts and stops the model engine below (Basalt or llama-server) itself and sends inference to it. Use for models llama-cpp-python cannot load (Qwen4). The server URL, model name and context are then derived from these settings."},
+    {"key": "model_server_engine", "type": "string", "category": "remote", "default": "basalt", "hint": "basalt or llama_server."},
+    {"key": "model_server_dir", "type": "string", "category": "remote", "default": "", "hint": "Basalt's unpacked release folder (contains bin/basalt.exe), or the folder with llama-server."},
+    {"key": "model_server_model", "type": "string", "category": "remote", "default": "", "hint": "The model file: a .basalt pack for Basalt, a .gguf for llama-server."},
+    {"key": "model_server_port", "type": "number", "category": "remote", "default": 8090, "min": 1024, "max": 65535, "hint": "Local port the engine listens on (127.0.0.1 only)."},
+    {"key": "model_server_context", "type": "number", "category": "remote", "default": 8192, "min": 2048, "max": 1048576, "hint": "Context window the engine is started with; Layla budgets prompts to it."},
+    {"key": "model_server_alias", "type": "string", "category": "remote", "default": "layla", "hint": "Model name the engine serves under."},
+    {"key": "model_server_ram_reserve_mib", "type": "number", "category": "remote", "default": 2048, "min": 0, "max": 65536, "hint": "Basalt only: below this much free RAM (MiB) the engine refuses requests."},
+    {"key": "model_server_ram_budget_gib", "type": "number", "category": "remote", "default": 4, "min": 0, "max": 512, "hint": "Basalt only: GiB of model experts kept in RAM; the rest are read from the SSD. Leaves room for Layla's other models and your apps. 0 = Basalt decides (it then fills RAM down to the guard)."},
     {"key": "inference_api_key", "type": "string", "category": "remote", "hint": "Bearer token for an authenticated OpenAI-compatible inference endpoint (OpenRouter/OpenAI/together/secured vLLM). Empty = no auth (local servers). Stored in the OS keyring; redacted in the UI."},
     # ── Admin mode (trusted operator) ──
     {
@@ -610,6 +619,7 @@ _LABEL_OVERRIDES: dict[str, str] = {
     "remote_api_key": "Remote API key",
     "remote_cors_origins": "Allowed browser origins (CORS)",
     "llama_server_url": "External llama.cpp server URL",
+    "model_server_enabled": "Start the model engine with Layla",
     "models_max_keep": "GGUF models to keep",
     "semantic_k": "Memories retrieved per query",
     "learnings_n": "Recent learnings injected",
@@ -648,10 +658,10 @@ def get_schema_for_api() -> dict[str, Any]:
     """Schema formatted for GET /settings/schema. Attaches a human-readable label per field,
     plus WHO OWNS the field.
 
-    Ten editable settings (n_ctx, n_batch, n_gpu_layers, n_threads, hyde_enabled,
-    performance_mode, enable_self_reflection, completion_max_tokens, max_runtime_seconds,
+    Nine editable settings (n_ctx, n_batch, n_gpu_layers, n_threads, hyde_enabled,
+    performance_mode, completion_max_tokens, max_runtime_seconds,
     tool_call_timeout_seconds) are overwritten by hardware auto-tune on every config load.
-    Editing one used to return ok:true and then silently revert; only ONE of the ten carried
+    Editing one used to return ok:true and then silently revert; only ONE of them carried
     any warning at all. `auto_tune_owned` lets the UI mark them and offer the lock, so the
     control tells the truth about who is in charge of it before the user spends a change on it.
     """

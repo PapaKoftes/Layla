@@ -28,6 +28,6 @@ dependencies: []  # Optional: pip package names
 
 1. Create `plugins/<name>/plugin.yaml`
 2. Optionally add `plugins/<name>/tools.py` that exports a `register(registry)` function
-3. Restart Layla — plugins are loaded at startup
+3. Open **Plugins** in the sidebar and press **Reload plugins** (they also load at startup)
 
 See [docs/plugins.md](../docs/plugins.md) for full documentation.

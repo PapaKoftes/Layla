@@ -17,7 +17,7 @@ them with `pytest -rs` (nothing is silently skipped; this is the BL-145 contract
 | --- | --- | --- |
 | `test_inference_smoke.py` | env `LAYLA_TEST_REAL_LLM` | `LAYLA_TEST_REAL_LLM=1` + a resolvable GGUF (the `inference-smoke` CI job). Real end-to-end generation. |
 | `test_benchmark_coding_model.py` | env `LAYLA_BENCH_MODEL` | `LAYLA_BENCH_MODEL=/path/model.gguf` (opt: `LAYLA_BENCH_FLOOR`, default 0.5). Live pass@1 regression. |
-| `test_code_intelligence.py`, `test_workspace_index.py` | `tree_sitter` + `tree_sitter_python` | `pip install tree-sitter tree-sitter-python` (kept **optional/heavy** — commented in requirements.txt). |
+| `test_workspace_index.py` | `tree_sitter` + `tree_sitter_python` | `pip install tree-sitter tree-sitter-python` (kept **optional/heavy** — commented in requirements.txt). |
 | `integration_smoke/test_browser_smoke.py` | `playwright` | `pip install playwright && playwright install chromium`. |
 | `test_fabrication_assist_runner.py`, `test_geometry_executor.py`, `test_machining_ir.py` | `ezdxf` | `pip install ezdxf` (the `fabrication` optional feature). |
 | `test_notebook_tools.py` | `nbformat` | `pip install nbformat`. |

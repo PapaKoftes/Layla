@@ -1,0 +1,13 @@
+{
+  "id": "ethics",
+  "title": "Ethics, Rights & Strategy",
+  "aspect": "lilith",
+  "summary": "Ethical reasoning, privacy law, licences and contracts, negotiation.",
+  "docs": [
+    "ethical-reasoning.md",
+    "licences-and-intellectual-property.md",
+    "privacy-and-data-rights.md",
+    "strategy-and-negotiation.md"
+  ],
+  "approx_bytes": 11071
+}

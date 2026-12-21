@@ -73,6 +73,7 @@ TOOLS = {
         "description": "Rename a function, class, or variable across all files that reference it.",
     },
     "code_format": {
+        "requires": "ruff|black",
         "dangerous": True, "require_approval": True, "risk_level": "medium",
         "category": "code",
         "description": "Auto-format source code using the project's configured formatter (black, ruff, prettier).",
@@ -81,5 +82,6 @@ TOOLS = {
         "dangerous": True, "require_approval": True, "risk_level": "medium",
         "category": "fabrication",
         "description": "Generate G-code toolpaths from geometry definitions for CNC machining.",
+        "requires": "ezdxf",
     },
 }

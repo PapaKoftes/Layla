@@ -67,11 +67,13 @@ TOOLS = {
         "dangerous": False, "require_approval": False, "risk_level": "low",
         "category": "code",
         "description": "Detect scene changes in a video and return timestamps of transitions.",
+        "requires": "scenedetect",
     },
     "detect_objects": {
         "dangerous": False, "require_approval": False, "risk_level": "low",
         "category": "code",
         "description": "Detect objects in an image using a pre-trained model and return bounding boxes.",
+        "requires": "ultralytics",
     },
     "geo_query": {
         "dangerous": False, "require_approval": False, "risk_level": "low",
@@ -112,6 +114,7 @@ TOOLS = {
         "dangerous": False, "require_approval": False, "risk_level": "low",
         "category": "system",
         "description": "Generate a QR code image from text or a URL.",
+        "requires": "qrcode",
     },
     "json_schema": {
         "dangerous": False, "require_approval": False, "risk_level": "low",
@@ -174,14 +177,13 @@ TOOLS = {
         "category": "code",
         "description": "Run a structured LLM task with a JSON schema for the output format.",
     },
-    # ONE static tool, not a key per installed pack: VALID_TOOLS is frozenset(TOOLS.keys())
-    # captured at import (services/agent/step_formatting.py), so a dynamically-added per-pack
-    # key would be rejected by the decision loop as an unknown tool. The pack id is an argument.
+    # ONE static tool, not a key per installed pack: the pack id is an argument.
     "run_skill_pack": {
         "fn_key": "run_skill_pack",
         "dangerous": True, "require_approval": True, "risk_level": "high",
         "category": "system",
         "description": "Run an installed skill pack's entry point in its own venv and return its output. Executes third-party Python at operator privilege; the venv is dependency isolation, not a security jail.",
+        "requires_config": "skill_packs_execute_enabled",
     },
     "list_skill_packs": {
         "fn_key": "list_skill_packs",
@@ -208,24 +210,28 @@ TOOLS = {
         "dangerous": True, "require_approval": True, "risk_level": "high",
         "category": "system",
         "description": "Call a tool on a connected MCP server by name with the given arguments.",
+        "requires_config": "mcp_client_enabled",
     },
     "mcp_list_mcp_tools": {
         "fn_key": "mcp_list_mcp_tools",
         "dangerous": False, "require_approval": False, "risk_level": "low",
         "category": "system",
         "description": "List all tools available on connected MCP servers.",
+        "requires_config": "mcp_client_enabled",
     },
     "mcp_list_mcp_resources": {
         "fn_key": "mcp_list_mcp_resources",
         "dangerous": False, "require_approval": False, "risk_level": "low",
         "category": "system",
         "description": "List all resources exposed by connected MCP servers.",
+        "requires_config": "mcp_client_enabled",
     },
     "mcp_read_mcp_resource": {
         "fn_key": "mcp_read_mcp_resource",
         "dangerous": False, "require_approval": False, "risk_level": "low",
         "category": "system",
         "description": "Read a specific resource from a connected MCP server by URI.",
+        "requires_config": "mcp_client_enabled",
     },
     "mcp_operator_auth_hint": {
         "fn_key": "mcp_operator_auth_hint",

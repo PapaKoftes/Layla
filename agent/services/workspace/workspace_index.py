@@ -19,7 +19,8 @@ _workspace_graph: dict[str, dict[str, Any]] = {}
 _workspace_graph_edges: list[tuple[str, str, str]] = []
 _workspace_graph_root: Path | None = None
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+from runtime_safety import REPO_ROOT  # noqa: E402 — one owner for the repo_root path
+
 WORKSPACE_INDEX_PATH = install_state_path(Path(__file__).resolve().parent.parent / "chroma_db")
 _COLLECTION_NAME = "workspace"
 _collection = None
@@ -178,8 +179,8 @@ def _get_collection():
     if _collection is not None:
         return _collection
     try:
-        import chromadb
-        client = chromadb.PersistentClient(path=str(WORKSPACE_INDEX_PATH))
+        from layla.memory.vector_store import chroma_client
+        client = chroma_client(WORKSPACE_INDEX_PATH)
         _collection = client.get_or_create_collection(
             name=_COLLECTION_NAME,
             metadata={"hnsw:space": "cosine"},
@@ -414,32 +415,6 @@ def get_workspace_dependency_context(query: str, workspace_root: str | Path = ""
     return header + "\n".join(relevant[:15])[:max_chars]
 
 
-def search_workspace(query: str, workspace_root: str | Path = "", k: int = 5) -> list[dict]:
-    """Semantic search over indexed workspace. Returns list of {text, source}."""
-    coll = _get_collection()
-    if coll is None:
-        return []
-    try:
-        from services.llm.embedding_service import embed_text
-
-        qvec = embed_text(query)
-        res = coll.query(
-            query_embeddings=[qvec.tolist()],
-            n_results=min(k, coll.count()),
-            include=["documents", "metadatas"],
-        )
-        docs = (res.get("documents") or [[]])[0]
-        metas = (res.get("metadatas") or [[]])[0]
-        out = []
-        for i, doc in enumerate(docs):
-            meta = metas[i] if i < len(metas) else {}
-            out.append({"text": doc or "", "source": meta.get("source", "")})
-        return out
-    except Exception as e:
-        logger.debug("search_workspace failed: %s", e)
-        return []
-
-
 _INVALIDATE_SKIP = frozenset({".git", "__pycache__", "node_modules", ".layla", "chroma_db", ".mypy_cache", ".venv", "venv"})
 _EXTENSIONS_TRACKED = frozenset({".py", ".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".cfg", ".ts", ".js", ".tsx", ".jsx", ".rs", ".go"})
 
@@ -499,8 +474,8 @@ def invalidate_if_changed(workspace_root: str | Path) -> bool:
         return False
     logger.info("workspace_index: changes detected in %s — invalidating semantic cache", root_str)
     try:
-        import chromadb
-        client = chromadb.PersistentClient(path=str(WORKSPACE_INDEX_PATH))
+        from layla.memory.vector_store import chroma_client
+        client = chroma_client(WORKSPACE_INDEX_PATH)
         try:
             client.delete_collection(_COLLECTION_NAME)
             logger.info("workspace_index: Chroma collection '%s' deleted for re-index", _COLLECTION_NAME)

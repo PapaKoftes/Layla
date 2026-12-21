@@ -206,6 +206,18 @@ def run_python(code: str, cwd: str) -> dict:
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
+def _project_python(cwd_path: Path) -> str:
+    """Interpreter for running a project's tests: <project>/.venv or venv if present, else Layla's own."""
+    import sys as _sys
+
+    for d in (".venv", "venv"):
+        for rel in (("Scripts", "python.exe"), ("bin", "python")):
+            cand = cwd_path / d / rel[0] / rel[1]
+            if cand.is_file():
+                return str(cand)
+    return _sys.executable
+
+
 def run_tests(cwd: str, pattern: str = "", extra_args: str = "", timeout_s: int = 120) -> dict:
     """
     Discover and run pytest (or unittest) in cwd. pattern: test file/pattern e.g. tests/ or test_foo.py.
@@ -216,8 +228,11 @@ def run_tests(cwd: str, pattern: str = "", extra_args: str = "", timeout_s: int 
         return {"ok": False, "error": "cwd outside sandbox"}
     if not cwd_path.exists():
         return {"ok": False, "error": "Path not found"}
-    # Prefer pytest
-    args = ["python", "-m", "pytest", pattern] if pattern else ["python", "-m", "pytest"]
+    # The project's own virtualenv when it has one, else Layla's interpreter (which ships pytest) — never a bare
+    # "python" from PATH: that was a different interpreter without pytest here ("No module named pytest"), and
+    # an installed Layla (embedded Python) may have no "python" on PATH at all.
+    py = _project_python(cwd_path)
+    args = [py, "-m", "pytest", pattern] if pattern else [py, "-m", "pytest"]
     if extra_args:
         args.extend(extra_args.split())
     try:
@@ -257,7 +272,7 @@ def run_tests(cwd: str, pattern: str = "", extra_args: str = "", timeout_s: int 
         # Fallback: unittest
         try:
             proc = subprocess.run(
-                ["python", "-m", "unittest", "discover", "-v"],
+                [py, "-m", "unittest", "discover", "-v"],
                 cwd=str(cwd_path),
                 capture_output=True,
                 text=True,
@@ -351,8 +366,6 @@ def project_discovery_tool(workspace_root: str = "") -> dict:
     README summary, and key structural patterns. Useful for orienting to an unfamiliar codebase.
     """
     try:
-        agent_dir = Path(__file__).resolve().parent.parent.parent
-        sys.path.insert(0, str(agent_dir))
         from services.workspace.project_discovery import discover_project
         root = workspace_root or str(Path.cwd())
         return discover_project(root)
@@ -904,21 +917,26 @@ def code_format(path: str, formatter: str = "ruff") -> dict:
         if stale:
             return {"ok": False, "error": stale, "hint": "use read_file first"}
         _maybe_file_checkpoint(target, "code_format")
+    # Neither formatter is a core dependency. Use the requested one if installed, else the other; if neither
+    # is, say so (it used to fail with an empty error and "No module named ruff" buried in output).
+    import importlib.util as _ilu
+
+    order = [formatter, "black" if formatter == "ruff" else "ruff"]
+    available = [f for f in order if f in ("ruff", "black") and _ilu.find_spec(f) is not None]
+    if not available:
+        return {"ok": False, "error": "no Python formatter installed: pip install ruff (or black)", "path": str(target)}
+    used = available[0]
     try:
-        if formatter == "ruff":
-            proc = subprocess.run(
-                [sys.executable, "-m", "ruff", "format", str(target)],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
-            )
-        else:
-            proc = subprocess.run(
-                [sys.executable, "-m", "black", str(target)],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
-            )
+        cmd = [sys.executable, "-m", "ruff", "format", str(target)] if used == "ruff" else [sys.executable, "-m", "black", str(target)]
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=30 if used == "ruff" else 60)
         ok = proc.returncode == 0
         if ok and target.is_file():
             _clear_read_freshness(target)
-        return {"ok": ok, "output": (proc.stdout or proc.stderr or "")[:2000], "path": str(target)}
+        out = {"ok": ok, "formatter": used, "output": (proc.stdout or proc.stderr or "")[:2000], "path": str(target)}
+        if not ok:
+            out["error"] = (proc.stderr or proc.stdout or f"{used} failed").strip()[:400]
+        return out
     except FileNotFoundError:
         return {"ok": False, "error": f"{formatter} not installed: pip install {formatter}"}
     except Exception as e:

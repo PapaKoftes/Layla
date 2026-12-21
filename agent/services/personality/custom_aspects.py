@@ -76,6 +76,13 @@ def get_custom_aspect(aspect_id: str) -> dict[str, Any] | None:
         return None
 
 
+def _clean_fields(value: Any) -> list[str]:
+    """Her fields of expertise, from a list or a comma-separated line."""
+    items = value if isinstance(value, list) else str(value or "").split(",")
+    cleaned = [_clean(x, 60) for x in items]
+    return list(dict.fromkeys(x for x in cleaned if len(x) > 2))[:6]
+
+
 def save_custom_aspect(spec: dict[str, Any]) -> dict[str, Any]:
     """Create/update a custom aspect. Rejects invalid ids and built-in collisions."""
     from services.personality.character_creator import ALL_ASPECTS
@@ -84,7 +91,9 @@ def save_custom_aspect(spec: dict[str, Any]) -> dict[str, Any]:
     aid = str(spec.get("id") or "").strip().lower()
     if not _ID_RE.match(aid):
         return {"ok": False, "error": "id must be lowercase, start with a letter, [a-z0-9_], 2-32 chars"}
-    if aid in ALL_ASPECTS:
+    from services.personality.aspect_data import aspects_from_disk
+
+    if aid in ALL_ASPECTS or aid in {str(a["id"]).lower() for a in aspects_from_disk()}:  # also one switched off
         return {"ok": False, "error": f"'{aid}' is a built-in aspect — pick another id"}
     base = str(spec.get("base_aspect") or "morrigan").strip().lower()
     if base not in ALL_ASPECTS:
@@ -110,6 +119,7 @@ def save_custom_aspect(spec: dict[str, Any]) -> dict[str, Any]:
         "prompt_hint": _CTRL_RE.sub(lambda m: "\n" if m.group(0) == "\n" else " ",
                                     str(spec.get("prompt_hint") or "")).strip()[:2000],
         "base_aspect": base,
+        "fields": _clean_fields(spec.get("fields")),
         "custom": True,
     }
     try:
@@ -151,6 +161,9 @@ def delete_custom_aspect(aspect_id: str) -> bool:
     try:
         from layla.memory.user_profile import delete_user_identity
         ok = bool(delete_user_identity(_PREFIX + str(aspect_id or "").strip().lower()))
+        if ok:
+            from services.personality import aspect_knowledge
+            aspect_knowledge.remove(aspect_id)
         _invalidate_reply_name_cache()
         _invalidate_aspect_roster()
         return ok

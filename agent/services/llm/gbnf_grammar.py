@@ -21,6 +21,7 @@ existing outlines -> instructor -> plain-parse chain.
 """
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Iterable
 from typing import Any
@@ -78,6 +79,19 @@ def _alternation(values: Iterable[str]) -> str:
     return " | ".join(lits)
 
 
+def build_forced_tool_grammar(tool: str) -> str:
+    """Grammar for exactly one call of ``tool`` with an args object (see services/agent/forced_tool.py)."""
+    root = (
+        'root ::= "{" ws "\\"action\\"" ws ":" ws "\\"tool\\"" ws "," ws "\\"tool\\"" ws ":" ws '
+        + _json_string_terminal(tool)
+        + ' ws "," ws "\\"args\\"" ws ":" ws object '
+        '( ws "," ws "\\"priority_level\\"" ws ":" ws priority )? '
+        '( ws "," ws "\\"objective_complete\\"" ws ":" ws boolean )? '
+        'ws "}"'
+    )
+    return "\n".join([root, f"priority ::= {_alternation(_PRIORITIES)}", _JSON_SCAFFOLD])
+
+
 def build_decision_grammar(valid_tools: Iterable[str] | None) -> str:
     """
     Build a GBNF grammar constraining output to one AgentDecision JSON object.
@@ -103,7 +117,9 @@ def build_decision_grammar(valid_tools: Iterable[str] | None) -> str:
         '"\\"action\\"" ws ":" ws action '
         '( ws "," ws "\\"tool\\"" ws ":" ws tool )? '
         '( ws "," ws "\\"args\\"" ws ":" ws object )? '
-        '( ws "," ws "\\"thought\\"" ws ":" ws string )? '
+        # Bounded: the decision budget is 80 tokens, and an unbounded thought ran past it mid-string on
+        # jinx-20b, so the truncated JSON failed to parse and the whole step was discarded.
+        '( ws "," ws "\\"thought\\"" ws ":" ws shortstr )? '
         '( ws "," ws "\\"priority_level\\"" ws ":" ws priority )? '
         '( ws "," ws "\\"objective_complete\\"" ws ":" ws boolean )? '
         '( ws "," ws "\\"revised_objective\\"" ws ":" ws string )? '
@@ -116,6 +132,7 @@ def build_decision_grammar(valid_tools: Iterable[str] | None) -> str:
             f"action ::= {_alternation(_ACTIONS)}",
             f"tool ::= {tool_rule}",
             f"priority ::= {_alternation(_PRIORITIES)}",
+            'shortstr ::= "\\"" ( [^"\\\\] | "\\\\" . ){0,160} "\\""',
             _JSON_SCAFFOLD,
         ]
     ) + "\n"
@@ -138,13 +155,15 @@ def run_gbnf_agent_decision(
     max_tokens: int,
     temperature: float,
     valid_tools: frozenset[str],
+    force_tool: str | None = None,
 ) -> dict | None:
     """
     Generate one agent decision under a GBNF grammar on a local llama.cpp model.
 
     Returns the normalised decision dict (via ``decision_schema.parse_decision``), or
     ``None`` if llama_cpp/grammar is unavailable or generation fails — so the caller
-    falls through to the existing outlines/instructor/plain chain.
+    falls through to the existing outlines/instructor/plain chain. ``force_tool`` (one of
+    ``valid_tools``) constrains the output to a single call of that tool.
     """
     try:
         from llama_cpp import LlamaGrammar
@@ -152,20 +171,27 @@ def run_gbnf_agent_decision(
         return None
 
     try:
-        grammar_text = build_decision_grammar(valid_tools)
+        if force_tool and force_tool in valid_tools:
+            grammar_text = build_forced_tool_grammar(force_tool)
+        else:
+            grammar_text = build_decision_grammar(valid_tools)
         grammar = LlamaGrammar.from_string(grammar_text, verbose=False)
     except Exception as e:
         logger.debug("gbnf: grammar build/compile failed: %s", e)
         return None
 
     try:
-        out = llm.create_completion(
-            prompt,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            grammar=grammar,
-            stream=False,
-        )
+        from services.llm.llm_gateway import inference_lock
+        from services.llm.prompt_format import format_raw_prompt
+
+        with inference_lock():
+            out = llm.create_completion(
+                format_raw_prompt(llm, prompt),
+                max_tokens=max_tokens,
+                temperature=temperature,
+                grammar=grammar,
+                stream=False,
+            )
     except Exception as e:
         logger.debug("gbnf: constrained completion failed: %s", e)
         return None
@@ -184,6 +210,104 @@ def run_gbnf_agent_decision(
     except Exception as e:
         logger.debug("gbnf: parse_decision failed: %s", e)
         return None
+
+
+_grammar_refused: set[str] = set()
+
+
+def run_remote_gbnf_agent_decision(
+    cfg: dict,
+    prompt: str,
+    *,
+    max_tokens: int,
+    temperature: float,
+    valid_tools: frozenset[str],
+    force_tool: str | None = None,
+) -> dict | None:
+    """The same grammar-constrained decision as ``run_gbnf_agent_decision``, on a llama.cpp server.
+
+    Live (2026-12-10, Qwen4 on llama-server): with ``llama_server_url`` set, decisions ran unconstrained and the
+    forced write never fired, so "Create a file named w.txt ..." got "Want me to write it?" and no write. llama.cpp's
+    server takes the GBNF text in the request (``grammar``). Any other server, or any miss, returns ``None`` and the
+    caller falls through to its unconstrained chain, exactly as the local path does.
+    """
+    try:
+        from services.llm.inference_router import is_llama_cpp_server, run_completion_openai_compatible
+
+        if not is_llama_cpp_server(cfg):
+            return None
+        _url = (cfg.get("llama_server_url") or "").strip().rstrip("/")
+        if _url in _grammar_refused:
+            return None
+        if force_tool and force_tool in valid_tools:
+            grammar_text = build_forced_tool_grammar(force_tool)
+        else:
+            grammar_text = build_decision_grammar(valid_tools)
+        from services.llm.llm_gateway import llm_serialize_lock
+
+        out = run_completion_openai_compatible(
+            cfg, prompt, max_tokens, temperature,
+            float(cfg.get("top_p", 0.95)), float(cfg.get("repeat_penalty", 1.1)), max(1, int(cfg.get("top_k", 40))),
+            [], False, 120, llm_serialize_lock,
+            model_name=cfg.get("remote_model_name") or "layla",
+            extra_body={"grammar": grammar_text},
+        )
+        text = ((out or {}).get("choices") or [{}])[0].get("message", {}).get("content") or ""
+    except Exception as e:
+        logger.debug("gbnf remote: constrained completion failed: %s", e)
+        return None
+    # A llama.cpp-compatible server that refuses request grammars (Basalt without --gbnf-grammar on answers 400):
+    # stop sending them, once, and say how to turn them on, instead of a wasted request on every decision.
+    # inference_router._request_failed_message: "The model server refused the request (HTTP 400): ..."
+    if "refused the request (HTTP 400)" in text:
+        _grammar_refused.add(_url)
+        logger.warning("model server %s refused a request grammar (HTTP 400): tool decisions run unconstrained. "
+                       "Basalt: start it with --gbnf-grammar on", _url)
+        return None
+    if not text.strip():
+        return None
+    try:
+        from decision_schema import parse_decision
+
+        return parse_decision(text, valid_tools)
+    except Exception as e:
+        logger.debug("gbnf remote: parse_decision failed: %s", e)
+        return None
+
+
+def run_remote_choice(cfg: dict, prompt: str, choices: list[str], *, max_items: int = 1,
+                      timeout_seconds: float = 15) -> list[str] | None:
+    """Let the model pick up to ``max_items`` of ``choices`` (it can write nothing else), best first.
+
+    For a quick judgement before a turn, so it never waits for an engine that is still loading: ``None`` when no
+    llama.cpp-compatible server is ready, or on any miss."""
+    try:
+        from services.llm.inference_router import is_llama_cpp_server, run_completion_openai_compatible
+
+        if cfg.get("model_server_enabled"):
+            from services.llm import model_server
+
+            if model_server.status().get("status") != "ready":
+                return None
+        _url = (cfg.get("llama_server_url") or "").strip().rstrip("/")
+        if not choices or _url in _grammar_refused or not is_llama_cpp_server(cfg):
+            return None
+        item = "item ::= " + " | ".join(json.dumps(c) for c in choices)
+        root = "root ::= item" + ' ("," item)?' * (max_items - 1)
+        from services.llm.llm_gateway import llm_serialize_lock
+
+        out = run_completion_openai_compatible(
+            cfg, prompt, 8 * max_items, 0.0, 1.0, 1.0, 1, [], False, timeout_seconds, llm_serialize_lock,
+            model_name=cfg.get("remote_model_name") or "layla", extra_body={"grammar": root + "\n" + item},
+        )
+        text = ((out or {}).get("choices") or [{}])[0].get("message", {}).get("content") or ""
+    except Exception as e:
+        logger.debug("gbnf remote: choice failed: %s", e)
+        return None
+    picked = [p.strip() for p in text.strip().split(",")]
+    if not all(p in choices for p in picked):  # an error text, or a server that ignored the grammar
+        return None
+    return list(dict.fromkeys(picked))
 
 
 # ── operator-fact extraction grammar (BL-376) ───────────────────────────────
@@ -237,9 +361,14 @@ def run_gbnf_memory_extraction(
         logger.debug("gbnf: memory grammar build/compile failed: %s", e)
         return None
     try:
-        out = llm.create_completion(
-            prompt, max_tokens=max_tokens, temperature=temperature, grammar=grammar, stream=False
-        )
+        from services.llm.llm_gateway import inference_lock
+        from services.llm.prompt_format import format_raw_prompt
+
+        with inference_lock():
+            out = llm.create_completion(
+                format_raw_prompt(llm, prompt), max_tokens=max_tokens, temperature=temperature, grammar=grammar,
+                stream=False,
+            )
         text = (out.get("choices") or [{}])[0].get("text") or ""
     except Exception as e:
         logger.debug("gbnf: memory extraction failed: %s", e)

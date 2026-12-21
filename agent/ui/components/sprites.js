@@ -17,7 +17,8 @@ export function setAspectSprite(aspectId) {
   const field = document.getElementById('layla-sprite-field');
   if (!field) return;
   const id = String(aspectId || 'morrigan').toLowerCase();
-  const src = SPRITES[id] || SPRITES.morrigan;
+  // An aspect without a sprite uses its own icon; one without either (a custom aspect) gets the default.
+  const src = SPRITES[id] || (/^[a-z][a-z0-9_]{1,31}$/.test(id) ? `/layla-ui/aspects/${id}.svg` : SPRITES.morrigan);
   let img = field.querySelector('img.layla-aspect-sprite');
   if (!img) {
     img = document.createElement('img');
@@ -31,7 +32,10 @@ export function setAspectSprite(aspectId) {
     field.classList.add('is-switching');
     const done = () => field.classList.remove('is-switching');
     img.onload = done;
-    img.onerror = done;
+    img.onerror = () => {
+      done();
+      if (img.getAttribute('src') !== SPRITES.morrigan) img.setAttribute('src', SPRITES.morrigan);
+    };
     img.setAttribute('src', src);
     setTimeout(done, 400);
   }

@@ -106,7 +106,6 @@ def test_potato_pipeline_is_lean():
     p = compute_optimization_profile(POTATO, gpu_offload=False)
     assert p["repo_cognition_inject_enabled"] is False
     assert p["hyde_enabled"] is False
-    assert p["enable_self_reflection"] is False
     assert p["multi_agent_orchestration_enabled"] is False
     assert p["performance_mode"] == "low"
 
@@ -115,7 +114,6 @@ def test_gpu_pipeline_is_rich():
     p = compute_optimization_profile(GPU_24GB, gpu_offload=True)
     assert p["repo_cognition_inject_enabled"] is True
     assert p["hyde_enabled"] is True
-    assert p["enable_self_reflection"] is True
     assert p["multi_agent_orchestration_enabled"] is True
 
 

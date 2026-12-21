@@ -13,6 +13,87 @@ import orchestrator
 router = APIRouter(tags=["aspects"])
 
 
+def _everyone() -> list[dict]:
+    off = orchestrator.disabled_aspects()
+    return [{"id": a["id"], "name": a.get("name") or a["id"], "role": a.get("role") or "", "custom": bool(a.get("custom")),
+             "enabled": str(a["id"]).lower() not in off} for a in orchestrator.load_every_aspect() if a.get("id")]
+
+
+@router.get("/aspects")
+def list_aspects():
+    """Every aspect, including the ones switched off."""
+    return {"ok": True, "aspects": _everyone()}
+
+
+@router.put("/aspects/{aspect_id}/enabled")
+def set_aspect_enabled(aspect_id: str, body: dict):
+    """Switch an aspect on or off, effective from the next turn: {"enabled": false}."""
+    import runtime_safety
+
+    aid, on, rows = aspect_id.strip().lower(), body.get("enabled"), _everyone()
+    if not isinstance(on, bool):
+        return JSONResponse({"ok": False, "error": "enabled must be true or false"}, status_code=400)
+    if aid not in {str(r["id"]).lower() for r in rows}:
+        return JSONResponse({"ok": False, "error": f"unknown aspect: {aid}"}, status_code=404)
+    off = {str(r["id"]).lower() for r in rows if not r["enabled"]}
+    off = off - {aid} if on else off | {aid}
+    if len(off) == len(rows):
+        return JSONResponse({"ok": False, "error": "one aspect has to stay on"}, status_code=409)
+    runtime_safety.save_config_keys({"aspects_disabled": sorted(off)}, editable_only=False, clamp=False)
+    orchestrator.invalidate_aspects_cache()
+    return {"ok": True, "aspects": _everyone()}
+
+
+# Declared before /aspects/{aspect_id}, which would otherwise take "tool-locks" for an aspect.
+@router.get("/aspects/tool-locks")
+def get_tool_locks():
+    """Which tools are reserved for which aspects, how many tools each lock covers, and what can be reserved."""
+    import runtime_safety
+    from layla.tools.registry import TOOLS
+    from services.personality.character_creator import all_aspect_ids, load_aspect_profile
+    from services.tools.aspect_locks import expand_lock, lock_choices
+
+    cfg = runtime_safety.load_config()
+    locks, off = cfg.get("aspect_tool_locks") or {}, [str(t) for t in cfg.get("tools_deny") or []]
+    return {"ok": True, "locks": locks, "off": off, "tools": {t: len(expand_lock(t, TOOLS, cfg)) for t in (*locks, *off)},
+            "choices": lock_choices(TOOLS, cfg),
+            "aspects": [{"id": a, "name": load_aspect_profile(a).get("name") or a} for a in all_aspect_ids()]}
+
+
+@router.put("/aspects/tool-locks")
+def put_tool_locks(body: dict):
+    """Replace all locks: {"locks": {"generate_gcode": ["brigid"], "group:web": ["nyx", "eris"]}}.
+
+    ``off`` (optional) replaces the list of tools and groups nobody may use (``tools_deny``)."""
+    import runtime_safety
+    from layla.tools.registry import TOOLS
+    from services.tools.aspect_locks import expand_lock
+
+    raw = body.get("locks")
+    if not isinstance(raw, dict):
+        return JSONResponse({"ok": False, "error": "locks must be an object"}, status_code=400)
+    cfg, known, locks, problems = runtime_safety.load_config(), {str(r["id"]).lower() for r in _everyone()}, {}, []
+    for token, owners in raw.items():
+        ids = [str(a).strip().lower() for a in (owners if isinstance(owners, list) else [owners]) if str(a).strip()]
+        if not expand_lock(token, TOOLS, cfg):
+            problems.append(f"{token}: no such tool, group or feature")
+        elif not ids or set(ids) - known:
+            problems.append(f"{token}: unknown aspect {', '.join(sorted(set(ids) - known)) or '(none given)'}")
+        locks[token] = ids
+    changes: dict = {"aspect_tool_locks": locks}
+    if "off" in body:
+        off = body["off"] if isinstance(body["off"], list) else [body["off"]]
+        # One already in the list may name a tool of a plugin that is not loaded now; only a new one has to exist.
+        had = set(cfg.get("tools_deny") or [])
+        problems += [f"{t}: no such tool or group" for t in off
+                     if not isinstance(t, str) or t.startswith("feature:") or (t not in had and not expand_lock(t, TOOLS, cfg))]
+        changes["tools_deny"] = off
+    if problems:
+        return JSONResponse({"ok": False, "error": "; ".join(problems)}, status_code=400)
+    runtime_safety.save_config_keys(changes, editable_only=False, clamp=False)
+    return {"ok": True, "locks": locks, "off": changes.get("tools_deny", cfg.get("tools_deny") or [])}
+
+
 @router.get("/aspects/{aspect_id}")
 def get_aspect(aspect_id: str):
     aid = (aspect_id or "").strip().lower()

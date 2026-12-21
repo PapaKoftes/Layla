@@ -88,10 +88,9 @@ def fill_open_plan_steps(goal: str, plan: list[dict], max_steps: int = 6) -> lis
         text = (
             (out.get("choices") or [{}])[0].get("message") or {}
         ).get("content", "") or (out.get("choices") or [{}])[0].get("text", "")
-        m = re.search(r"\[[\s\S]*?\]", text or "")
-        if not m:
-            return plan
-        fills = json.loads(m.group(0))
+        from services.llm.json_extract import first_json
+
+        fills = first_json(text or "", "array")
         if not isinstance(fills, list):
             return plan
         fi = 0
