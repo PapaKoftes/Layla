@@ -66,6 +66,18 @@ _REMOTE_PROTECTED_KEYS = frozenset({
     "auto_approve_tools",
     "admin_mode",
     "admin_blocklist_override",
+    # A remote write must not choose which program Layla launches or which file it loads as the model:
+    # model_server_dir decides the executable, and models_dir/model_filename accept absolute paths.
+    # (The setup download routes still set model_filename, but only to a validated plain .gguf name.)
+    "model_server_dir",
+    "model_server_model",
+    "model_server_engine",
+    "models_dir",
+    "model_filename",
+    # Nor redirect conversations or memory to a server of its choosing.
+    "llama_server_url",
+    "elasticsearch_url",
+    "discord_webhook_url",
 })
 
 

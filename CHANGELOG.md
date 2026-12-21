@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Remote access can no longer choose the program Layla launches or the file she loads as her model** (`model_server_dir`, `model_server_model`, `model_server_engine`, `models_dir`, `model_filename`), **or send conversations and memory to another server** (`llama_server_url`, `elasticsearch_url`, `discord_webhook_url`). These settings now change only from the machine Layla runs on.
+
 ### Added — aspects are experts who stay in their field
 - **Every aspect has her own field, school of thought, background and evidence standard** (`lane` in `personalities/<id>.json`), and questions go to whoever owns the field. When the words don't make it clear, Layla asks the model (about 0.4 s, only with a model server such as Basalt). On 34 everyday questions, matching words found the right aspect for 11 and the model for 33.
 - **Outside her field an aspect says so**, gives at most a short take labelled as an outsider's, and offers to switch to the owner.
