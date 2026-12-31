@@ -17,11 +17,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Security
-- **Saving a chart, image, QR code, speech file, video frames or database backup no longer replaces a file without asking.** `plot_chart`, `plot_scatter`, `plot_histogram`, `tts_speak`, `image_resize`, `generate_qr`, `extract_frames` and `db_backup` keep an existing file unless the call says `overwrite=true`, and that waits for your approval. Without a path, each result gets a file name of its own.
-- **Those tools refuse a path outside the sandbox.** The three plot tools, `tts_speak` and `extract_frames` wrote anywhere; `image_resize` saved under a different name without saying so.
-- **`git_stash` asks before `push`, `pop` and `apply`**, which change your files. `list` is still free.
-
 ## [1.7.7] — 2026-12-31
 
 ### Security
@@ -32,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Git tools refuse values that git would read as options**, such as a remote that names a program to run.
 - **Only this computer can change reserved and switched-off tools.** `PUT /aspects/tool-locks` lacked the local-only check, so with remote access on and that address allowed, a signed-in remote caller could switch a denied tool back on.
 - **Remote access can no longer choose the program Layla launches or the file she loads as her model** (`model_server_dir`, `model_server_model`, `model_server_engine`, `models_dir`, `model_filename`), **or send conversations and memory to another server** (`llama_server_url`, `elasticsearch_url`, `discord_webhook_url`). These settings now change only from the machine Layla runs on.
+- **Saving a chart, image, QR code, speech file, video frames or database backup no longer replaces a file without asking.** `plot_chart`, `plot_scatter`, `plot_histogram`, `tts_speak`, `image_resize`, `generate_qr`, `extract_frames` and `db_backup` keep an existing file unless the call says `overwrite=true`, and that waits for your approval. Without a path, each result gets a file name of its own.
+- **Those tools refuse a path outside the sandbox.** The three plot tools, `tts_speak` and `extract_frames` wrote anywhere; `image_resize` saved under a different name without saying so.
+- **`git_stash` asks before `push`, `pop` and `apply`**, which change your files. `list` is still free.
 
 ### Added — aspects are experts who stay in their field
 - **Every aspect has her own field, school of thought, background and evidence standard** (`lane` in `personalities/<id>.json`), and questions go to whoever owns the field. When the words don't make it clear, Layla asks the model (about 0.4 s, only with a model server such as Basalt). On 34 everyday questions, matching words found the right aspect for 11 and the model for 33.
