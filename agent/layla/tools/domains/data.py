@@ -48,6 +48,7 @@ TOOLS = {
     },
     "db_backup": {
         "dangerous": False, "require_approval": False, "risk_level": "low",
+        "approval_unless": {"overwrite": [False, None]},
         "category": "data",
         "description": "Create a backup copy of a SQLite database file with a timestamped filename.",
     },

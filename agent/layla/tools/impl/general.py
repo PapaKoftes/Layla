@@ -22,6 +22,7 @@ from layla.tools.sandbox_core import (
     _shell_executable_base,
     _write_file_limits,
     inside_sandbox,
+    output_file,
     shell_command_is_safe_whitelisted,
     shell_command_line,
 )
@@ -693,10 +694,10 @@ def tool_recommend(task: str) -> dict:
 
     return {"ok": True, "task": task, "recommendations": recommendations}
 
-def image_resize(path: str, width: int = 0, height: int = 0, output_path: str = "", maintain_aspect: bool = True) -> dict:
+def image_resize(path: str, width: int = 0, height: int = 0, output_path: str = "", maintain_aspect: bool = True, overwrite: bool = False) -> dict:
     """
     Resize an image. If maintain_aspect=True, only one dimension needed — the other scales proportionally.
-    output_path: where to save. Default: <original>_resized.<ext> in same directory.
+    output_path: where to save. Default: <original>_resized.<ext> in same directory. overwrite=true replaces an existing file (needs approval).
     """
     target = Path(path)
     if not inside_sandbox(target):
@@ -705,6 +706,9 @@ def image_resize(path: str, width: int = 0, height: int = 0, output_path: str = 
         return {"ok": False, "error": "File not found"}
     if not width and not height:
         return {"ok": False, "error": "Provide at least width or height"}
+    out, refused = output_file(output_path, target.with_name(target.stem + "_resized" + target.suffix), overwrite)
+    if refused:
+        return refused
     try:
         from PIL import Image as PILImage
         with PILImage.open(str(target)) as img:
@@ -715,9 +719,6 @@ def image_resize(path: str, width: int = 0, height: int = 0, output_path: str = 
                 elif height and not width:
                     width = int(orig_w * height / orig_h)
             resized = img.resize((width, height), PILImage.LANCZOS)
-        out = Path(output_path) if output_path else target.parent / (target.stem + "_resized" + target.suffix)
-        if not inside_sandbox(out):
-            out = target.parent / (target.stem + "_resized" + target.suffix)
         resized.save(str(out))
         return {"ok": True, "original": str(target), "output": str(out), "original_size": f"{orig_w}x{orig_h}", "new_size": f"{resized.width}x{resized.height}"}
     except ImportError:
@@ -830,21 +831,22 @@ def stt_file(path: str, language: str = "en", model_size: str = "base") -> dict:
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
-def tts_speak(text: str, voice: str = "af_heart", output_path: str = "") -> dict:
+def tts_speak(text: str, voice: str = "af_heart", output_path: str = "", overwrite: bool = False) -> dict:
     """
     Synthesize speech and save as WAV. voice: kokoro-onnx voice ID (af_heart, af_sky, am_adam...).
-    output_path: where to save (default: temp file). Returns path to WAV.
+    output_path: where to save (default: temp file). Returns path to WAV. overwrite=true replaces an existing file (needs approval).
     """
     if not text.strip():
         return {"ok": False, "error": "Empty text"}
-    import tempfile as _tmp
     import time as _time
-    out = output_path or str(Path(_tmp.gettempdir()) / f"layla_tts_{int(_time.time())}.wav")
+    p, refused = output_file(output_path, Path(tempfile.gettempdir()) / f"layla_tts_{int(_time.time())}.wav", overwrite)
+    if refused:
+        return refused
+    out = str(p)
     try:
         from services.infrastructure.tts import speak_to_bytes
         wav_bytes = speak_to_bytes(text)
         if wav_bytes:
-            p = Path(out)
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(wav_bytes)
             return {"ok": True, "output_path": out, "method": "kokoro-onnx", "chars": len(text)}
@@ -1272,18 +1274,20 @@ def password_generate(length: int = 20, symbols: bool = True) -> dict:
     pwd = "".join(secrets.choice(chars) for _ in range(min(max(12, length), 128)))
     return {"ok": True, "password": pwd, "length": len(pwd)}
 
-def generate_qr(data: str, output_path: str = "", size: int = 10) -> dict:
-    """Generate QR code. data: text/URL. output_path: save PNG. Requires qrcode."""
+def generate_qr(data: str, output_path: str = "", size: int = 10, overwrite: bool = False) -> dict:
+    """Generate QR code. data: text/URL. output_path: save PNG. Requires qrcode. overwrite=true replaces an existing file (needs approval)."""
+    out = None
+    if output_path:
+        out, refused = output_file(output_path, Path(output_path), overwrite)
+        if refused:
+            return refused
     try:
         import qrcode
         qr = qrcode.QRCode(version=1, box_size=size, border=2)
         qr.add_data(data[:4000])
         qr.make(fit=True)
         img = qr.make_image(fill_color="black", back_color="white")
-        if output_path:
-            out = Path(output_path)
-            if not inside_sandbox(out):
-                return {"ok": False, "error": "Output outside sandbox"}
+        if out:
             img.save(str(out))
             return {"ok": True, "output": str(out)}
         import io

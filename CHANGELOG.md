@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Saving a chart, image, QR code, speech file or database backup no longer replaces a file without asking.** `plot_chart`, `plot_scatter`, `plot_histogram`, `tts_speak`, `image_resize`, `generate_qr` and `db_backup` keep an existing file unless the call says `overwrite=true`, and that waits for your approval. Without a path, each result gets a file name of its own.
+- **Those tools refuse a path outside the sandbox.** The three plot tools and `tts_speak` wrote anywhere; `image_resize` saved under a different name without saying so.
+- **`git_stash` asks before `push`, `pop` and `apply`**, which change your files. `list` is still free.
+
 ## [1.7.7] — 2026-12-31
 
 ### Security

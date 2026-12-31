@@ -959,8 +959,8 @@ def _handle_generic(intent: str, goal: str, ctx: DispatchContext) -> DispatchRes
         except Exception as _exc:
             logger.debug("tool_dispatch:fill_tool_args: %s", _exc, exc_info=False)
 
-    meta = TOOLS.get(intent, {})
-    needs_approval = meta.get("require_approval", False)
+    from services.tools.tool_permissions import call_needs_approval
+    needs_approval = call_needs_approval(intent, args)
     # Permission boundary (audit #1): a generic dangerous tool whose effect is CODE EXECUTION or an
     # external/network SIDE EFFECT must require allow_run specifically — allow_write alone must never
     # authorize it. Previously the generic path OR'd the flags (allow_write or allow_run), so e.g.

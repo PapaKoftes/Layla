@@ -172,6 +172,32 @@ def inside_sandbox(path: Path) -> bool:
         return False
 
 
+def output_file(output_path: str, default: Path, overwrite: object = False, suffix: str = "") -> tuple[Path, dict | None]:
+    """Where a tool may save its result: ``(path, None)``, or ``(path, refusal)``.
+
+    A path the caller named must be inside the sandbox and is never replaced unless ``overwrite`` is set, which needs
+    approval (``approval_unless`` in the tool's manifest). Without one, ``default`` is used under a name that is free.
+    ``suffix``: what the writing library appends to a name without one, so the file checked is the file written."""
+    if not output_path:
+        out, n = default, 1
+        while out.exists():
+            n += 1
+            out = default.with_name(f"{default.stem}_{n}{default.suffix}")
+        return out, None
+    out = Path(output_path)
+    if suffix and not out.suffix:
+        out = out.with_name(out.name.rstrip(".") + suffix)
+    if not inside_sandbox(out):
+        return out, {"ok": False, "error": f"Output path outside sandbox: {out}"}
+    out = out.resolve()
+    if out.is_dir():
+        return out, {"ok": False, "error": f"Output path is a folder: {out}"}
+    if out.exists() and str(overwrite).strip().lower() not in ("true", "1", "yes"):
+        return out, {"ok": False, "error": f"File already exists: {out}. Use another name, or pass overwrite=true to "
+                                           "replace it (the operator is asked first)."}
+    return out, None
+
+
 def _agent_registry_dir() -> Path:
     return Path(__file__).resolve().parent.parent.parent
 

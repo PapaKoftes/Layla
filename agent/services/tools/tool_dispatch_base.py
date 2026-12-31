@@ -140,7 +140,8 @@ def _is_approval_bypassed(ctx: DispatchContext, tool_name: str) -> bool:
         # tool_approval_bypass despite safe_mode. Fail closed: gate anything that needs approval.
         try:
             from layla.tools.registry import TOOLS as _TOOLS
-            _needs_approval = bool((_TOOLS.get(tool_name) or {}).get("require_approval"))
+            _meta = _TOOLS.get(tool_name) or {}
+            _needs_approval = bool(_meta.get("require_approval") or _meta.get("approval_unless"))
         except Exception:
             _needs_approval = False
         _is_dangerous = (tool_name in _DANGEROUS) or _needs_approval

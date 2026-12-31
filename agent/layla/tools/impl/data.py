@@ -22,6 +22,7 @@ from layla.tools.sandbox_core import (
     _shell_executable_base,
     _write_file_limits,
     inside_sandbox,
+    output_file,
     shell_command_is_safe_whitelisted,
     shell_command_line,
 )
@@ -568,16 +569,17 @@ def dataset_summary(path: str) -> dict:
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
-def db_backup(db_path: str, backup_path: str = "") -> dict:
-    """Backup SQLite database. backup_path: optional; default adds .bak timestamp."""
+def db_backup(db_path: str, backup_path: str = "", overwrite: bool = False) -> dict:
+    """Backup SQLite database. backup_path: optional; default adds .bak timestamp. overwrite=true replaces an existing file (needs approval)."""
     src = Path(db_path)
     if not inside_sandbox(src):
         return {"ok": False, "error": "Outside sandbox"}
     if not src.exists():
         return {"ok": False, "error": "Database not found"}
-    dest = Path(backup_path) if backup_path else src.with_suffix(f".bak_{__import__('time').strftime('%Y%m%d_%H%M%S')}{src.suffix}")
-    if not inside_sandbox(dest):
-        return {"ok": False, "error": "Backup path outside sandbox"}
+    default = src.with_suffix(f".bak_{__import__('time').strftime('%Y%m%d_%H%M%S')}{src.suffix}")
+    dest, refused = output_file(backup_path, default, overwrite)
+    if refused:
+        return refused
     try:
         import shutil
         dest.parent.mkdir(parents=True, exist_ok=True)

@@ -89,7 +89,7 @@ Tools **`scan_repo`** and **`update_project_memory`** are **dangerous** / **appr
 
 3. **Wire into the agent loop** in `agent/agent_loop.py`: add a branch for the new tool’s intent (same pattern as `read_file`, `write_file`, etc.). Use `decision_schema` / `_VALID_TOOLS` so the LLM can choose it.
 
-4. **Approval**: If the tool writes files or runs code, set `require_approval: True` and `dangerous: True` so the approval flow applies. See `runtime_safety.DANGEROUS_TOOLS` and `main.py` approval handling.
+4. **Approval**: If the tool writes files or runs code, set `require_approval: True` and `dangerous: True` so the approval flow applies. See `runtime_safety.DANGEROUS_TOOLS` and `main.py` approval handling. If only some calls do, name the argument values that are safe instead: `"approval_unless": {"action": ["list"]}` makes every other `action` ask first. A tool that saves to a path the caller chose uses `sandbox_core.output_file`.
 
 5. **Tests**: Add a test in `agent/tests/` that mocks the LLM and asserts the tool is invoked (and approval required when applicable).
 

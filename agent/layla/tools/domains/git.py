@@ -43,6 +43,7 @@ TOOLS = {
     },
     "git_stash": {
         "dangerous": False, "require_approval": False, "risk_level": "low",
+        "approval_unless": {"action": ["list"]},
         "category": "git",
         "description": "Temporarily save uncommitted changes to a stash stack, or restore them.",
     },

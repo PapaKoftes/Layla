@@ -583,7 +583,8 @@ def run_decision_loop(
 # ------------------------------------------------------------------
 def _batchable(meta: dict) -> bool:
     """The batch runs its tools without the approval step, so a tool that needs approval never joins one."""
-    return bool(meta.get("concurrency_safe")) and not (meta.get("require_approval") or meta.get("dangerous"))
+    return bool(meta.get("concurrency_safe")) and not (
+        meta.get("require_approval") or meta.get("approval_unless") or meta.get("dangerous"))
 
 
 def _run_concurrent_batch(

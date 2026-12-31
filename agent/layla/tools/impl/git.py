@@ -219,7 +219,7 @@ def git_pull(repo: str, remote: str = "origin", branch: str = "") -> dict:
 
 @_explain_not_a_repo
 def git_stash(repo: str, action: str = "list", message: str = "") -> dict:
-    """Stash changes. action: list|push|pop|apply."""
+    """Stash changes. action: list|push|pop|apply. All but list change the working tree and need approval."""
     repo_path = Path(repo)
     if not inside_sandbox(repo_path):
         return {"ok": False, "error": "Outside sandbox"}
