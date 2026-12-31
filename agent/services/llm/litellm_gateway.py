@@ -119,6 +119,7 @@ def _load_gateway_config() -> dict:
         "api_keys": cfg.get("litellm_api_keys") or {},
         "timeout": _safe_int(cfg.get("litellm_timeout_seconds"), 120),
         "max_retries": _safe_int(cfg.get("litellm_max_retries"), 2),
+        "api_base": (cfg.get("litellm_api_base") or "").strip(),
         "raw_cfg": cfg,
     }
 
@@ -142,6 +143,27 @@ def get_supported_models() -> list[str]:
         return []
 
 
+def _attempt_order(models: list[str]) -> list[str]:
+    """Healthy providers first, open-circuit ones after them.
+
+    The breaker reorders, it never refuses: with one provider (a local Basalt behind LiteLLM) an open circuit
+    used to fail every turn for 5 minutes after a single short outage. MEASURED: one Basalt RAM-guard trip ->
+    15 consecutive "No healthy providers available" in a 17-case run.
+    """
+    from services.infrastructure.provider_health import is_healthy
+
+    healthy = [m for m in models if is_healthy(_extract_provider_name(m))]
+    return healthy + [m for m in models if m not in healthy]
+
+
+def _call_kwargs(model_str: str, gcfg: dict) -> dict:
+    """api_key for the model's provider; litellm_api_base for the default model (a local or self-hosted server)."""
+    kw: dict[str, Any] = {"api_key": get_api_key(_extract_provider_name(model_str)) or None}
+    if gcfg.get("api_base") and model_str == gcfg.get("default_model"):
+        kw["api_base"] = gcfg["api_base"]
+    return kw
+
+
 # ── Completion (sync, non-streaming) ─────────────────────────────────────────
 
 
@@ -161,7 +183,7 @@ def complete(
     Returns dict with keys: content, model, provider, latency_ms, cost_usd, usage.
     Raises RuntimeError if all providers fail.
     """
-    from services.infrastructure.provider_health import is_healthy, record_failure, record_success
+    from services.infrastructure.provider_health import record_failure, record_success
 
     lit = _import_litellm()
     if lit is None:
@@ -183,13 +205,9 @@ def complete(
 
     last_error: Exception | None = None
 
-    for model_str in models_to_try:
+    for model_str in _attempt_order(models_to_try):
         provider = _extract_provider_name(model_str)
-        if not is_healthy(provider):
-            logger.debug("litellm_gateway: skipping unhealthy provider %s", provider)
-            continue
-
-        provider_key = get_api_key(provider) or None
+        call_kw = _call_kwargs(model_str, gcfg)
 
         for attempt in range(max_retries + 1):
             t0 = time.monotonic()
@@ -201,7 +219,7 @@ def complete(
                     temperature=temperature,
                     stop=stop or [],
                     timeout=effective_timeout,
-                    api_key=provider_key,
+                    **call_kw,
                 )
                 latency = time.monotonic() - t0
                 content = response.choices[0].message.content or ""
@@ -262,7 +280,7 @@ def complete_stream(
 
     Yields text chunks. On provider failure, transparently switches to next in chain.
     """
-    from services.infrastructure.provider_health import is_healthy, record_failure, record_success
+    from services.infrastructure.provider_health import record_failure, record_success
 
     lit = _import_litellm()
     if lit is None:
@@ -281,13 +299,9 @@ def complete_stream(
 
     last_error: Exception | None = None
 
-    for model_str in models_to_try:
+    for model_str in _attempt_order(models_to_try):
         provider = _extract_provider_name(model_str)
-        if not is_healthy(provider):
-            logger.debug("litellm_gateway: skipping unhealthy provider %s (stream)", provider)
-            continue
-
-        provider_key = get_api_key(provider) or None
+        call_kw = _call_kwargs(model_str, gcfg)
 
         t0 = time.monotonic()
         try:
@@ -299,7 +313,7 @@ def complete_stream(
                 stop=stop or [],
                 timeout=effective_timeout,
                 stream=True,
-                api_key=provider_key,
+                **call_kw,
             )
             chunk_count = 0
             for chunk in response:

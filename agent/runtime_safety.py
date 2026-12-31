@@ -1076,6 +1076,7 @@ def load_config() -> dict:
             "litellm_api_keys": {},
             "litellm_timeout_seconds": 120,  # separate from llm_timeout_seconds (local inference)
             "litellm_max_retries": 2,
+            "litellm_api_base": "",  # server for litellm_default_model, e.g. http://127.0.0.1:8090/v1 (local Basalt)
             # ── Discord bot (Phase 2) ────────────────────────────────────
             "discord_bot_autostart": False,
             "discord_bot_token": None,

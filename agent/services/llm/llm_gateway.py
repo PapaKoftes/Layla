@@ -345,6 +345,15 @@ def model_loaded_status() -> dict:
         url = (cfg.get("llama_server_url") or "").strip()
         if url:
             return {"remote": True, "error": None}
+        # Ollama, LiteLLM and ONNX load no GGUF here, so a missing GGUF is not "no model". Only checking
+        # llama_server_url made /agent answer 503 no_model to every Ollama-only or LiteLLM-only install.
+        from services.llm.inference_router import effective_inference_backend
+
+        backend = effective_inference_backend(cfg)
+        if backend in ("ollama", "litellm", "onnx"):
+            return {"remote": True, "backend": backend, "error": None}
+        if cfg.get("litellm_enabled") and (cfg.get("litellm_default_model") or "").strip():
+            return {"remote": True, "backend": "litellm", "error": None}
         try:
             import llama_cpp  # noqa: F401
         except ImportError as e:

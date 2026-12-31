@@ -438,6 +438,9 @@ def run_completion_ollama(
     try:
         if stream:
             def gen():
+                # A failure is shown, never an empty reply. MEASURED: Ollama's engine crashed on two of three
+                # models (HTTP 500 "CUDA error") and the operator got a blank answer every time.
+                yielded = False
                 try:
                     with urllib.request.urlopen(req, timeout=timeout) as resp:
                         for line in resp:
@@ -446,15 +449,22 @@ def run_completion_ollama(
                                 continue
                             try:
                                 chunk = _json.loads(line[6:])
-                                delta = (chunk.get("choices") or [{}])[0].get("delta", {})
-                                text = delta.get("content") or ""
-                                if text:
-                                    yield text
                             except Exception as e:
                                 logger.debug("stream chunk parse: %s", e)
+                                continue
+                            err = chunk.get("error") if isinstance(chunk, dict) else None
+                            if err:
+                                msg = (err.get("message") if isinstance(err, dict) else str(err)) or "unknown error"
+                                yield ("\n\n" if yielded else "") + f"Ollama stopped the reply: {msg}"
+                                return
+                            delta = (chunk.get("choices") or [{}])[0].get("delta", {})
+                            text = delta.get("content") or ""
+                            if text:
+                                yielded = True
+                                yield text
                 except Exception as e:
-                    logger.exception("ollama completion stream failed: %s", e)
-                    yield ""
+                    logger.warning("ollama completion stream failed: %s", e)
+                    yield ("\n\n" if yielded else "") + _request_failed_message(e).replace("model server", "Ollama server")
             return gen()
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8")
@@ -463,8 +473,8 @@ def run_completion_ollama(
         except _json.JSONDecodeError:
             return {"choices": [{"message": {"content": "Ollama returned invalid JSON."}}]}
     except Exception as e:
-        logger.exception("ollama completion failed: %s", e)
-        return {"choices": [{"message": {"content": f"Ollama request failed: {e!s}. Is Ollama running?"}}]}
+        logger.warning("ollama completion failed: %s", e)
+        return {"choices": [{"message": {"content": _request_failed_message(e).replace("model server", "Ollama server")}}]}
 
 
 def _is_kv_corruption(exc: BaseException) -> bool:
@@ -780,7 +790,11 @@ def run_completion(
     # would name a model it does not have.
     if backend != "llama_cpp" and cfg.get("model_override_enabled", True) and not cfg.get("model_server_enabled"):
         effective_model = _resolve_model_override(model_override, cfg)
-    if effective_model is None:
+    if backend == "litellm":
+        # litellm_default_model owns the LiteLLM model. remote_model_name ("llama3.1" by default) is not a
+        # LiteLLM model string: sending it failed every turn with "LLM Provider NOT provided".
+        effective_model = effective_model or (cfg.get("litellm_default_model") or "").strip() or None
+    elif effective_model is None:
         effective_model = cfg.get("remote_model_name") or ("llama3.1" if backend == "ollama" else "layla")
 
     if backend == "litellm":
