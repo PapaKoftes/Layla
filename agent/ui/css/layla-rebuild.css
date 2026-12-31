@@ -217,6 +217,85 @@ body.theme-aspectual {
   --accent-soft: var(--asp-mid);
 }
 
+/* ── 1c-iii. Three more curated presets ───────────────────────────────────────
+   Ash: calm, fully-desaturated dark — no drama, steel-blue accent, minimal glow. */
+body.theme-ash {
+  --bg:        #121214;
+  --bg2:       #0d0d0f;
+  --surface:   #1a1a1e;
+  --surface-2: #222227;
+  --surface-3: #2c2c33;
+  --border:    #35353d;
+  --border-2:  #45454f;
+  --code-bg:   #141417;
+  --text:       #e7e7ec;
+  --text-dim:   #a6a6b0;
+  --text-faint: #7e7e88;
+  --crimson:  #b06a6a;
+  --violet:   #6f7890;
+  --accent:      #8893b0;   /* muted steel-blue */
+  --accent-text: #aab3cc;
+  --accent-2:    #6f7890;
+  --accent-soft: rgba(136, 147, 176, 0.12);
+  --asp:      #8893b0;
+  --asp-glow: rgba(136, 147, 176, 0.18);
+  --asp-mid:  rgba(136, 147, 176, 0.10);
+  --success: #6fae8a;
+  --danger:  #cf6b6b;
+  --fx-strength: 0.06;
+}
+
+/* Synthwave: neon night — deep indigo ground, hot-magenta + cyan, glow turned UP. */
+body.theme-synthwave {
+  --bg:        #140a1f;
+  --bg2:       #0d0618;
+  --surface:   #1c1030;
+  --surface-2: #251542;
+  --surface-3: #311a55;
+  --border:    #4a2a7a;
+  --border-2:  #6a3aaa;
+  --code-bg:   #120a1e;
+  --text:       #f2e9ff;
+  --text-dim:   #c9a0ff;
+  --text-faint: #9b7ad0;
+  --crimson:  #ff5c7a;
+  --violet:   #b06aff;
+  --accent:      #ff2fb9;   /* hot magenta */
+  --accent-text: #ff79d4;
+  --accent-2:    #2fe0ff;   /* cyan */
+  --accent-soft: rgba(255, 47, 185, 0.16);
+  --asp:      #ff2fb9;
+  --asp-glow: rgba(255, 47, 185, 0.40);
+  --asp-mid:  rgba(255, 47, 185, 0.18);
+  --success: #39f5a0;
+  --danger:  #ff5c7a;
+  --fx-strength: 0.40;
+}
+
+/* Parchment: warm sepia LIGHT — cream paper, burnt-sienna accent, easy on the eyes. */
+body.theme-parchment {
+  --bg:        #ece2cd;
+  --bg2:       #e3d7bf;
+  --surface:   #f7f1e6;
+  --surface-2: #efe6d5;
+  --surface-3: #e3d7c0;
+  --border:    #c9b898;
+  --border-2:  #ac9870;
+  --code-bg:   #efe6d5;
+  --text:       #352a1b;   /* dark sepia, ~11:1 on surface */
+  --text-dim:   #5a4a34;
+  --text-faint: #786850;
+  --crimson:  #7a2e1a;
+  --violet:   #5a3a6a;
+  --accent:      #8a4b2a;   /* burnt sienna */
+  --accent-text: #8f441f;
+  --accent-2:    #6a4a2a;
+  --accent-soft: rgba(138, 75, 42, 0.10);
+  --success: #4e7a34;
+  --danger:  #a8432a;
+  --fx-strength: 0.04;
+}
+
 /* ── 1d. User accessibility toggles (independent of OS prefers-*) ──────────────
    Driven by body classes from Settings > Appearance (input.js applyA11y). Placed
    AFTER the theme blocks so the contrast boost wins over the active theme's tokens.
