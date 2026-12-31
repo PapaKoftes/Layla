@@ -17,10 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **`sql_query` can no longer reach files outside the sandbox.** With a DuckDB database, a query could read any file on the disk and create or replace files, without approval. A call now runs one `SELECT`, which can read files inside the sandbox only. `schema_introspect` opens DuckDB files the same way, because a view stored in one could do the reading.
+
 ### Fixed
 - **Chats are no longer deleted after 90 days.** The daily cleanup removed old messages without telling you. Chats, journal entries, goals and memories are now kept unless you set a limit. The old limits (90 days, 365 days for summaries, 200,000 messages) were written into every settings file, so they no longer count; to have one, choose another number.
 - **Memories in Russian, Chinese, Arabic and other scripts are no longer merged by mistake.** Any two of them counted as identical.
 - **Merging similar memories can't lose them.** The originals were deleted before the merged one was saved, and that save can be refused.
+- `sql_query` accepts `:memory:` again, and opens SQLite files with `#` or `%` in their name.
 
 ## [1.7.7] — 2026-12-31
 
