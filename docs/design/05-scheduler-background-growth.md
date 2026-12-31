@@ -352,18 +352,18 @@ usefulness_score)` writes to `tool_outcomes` and optionally inserts a
 | Table | Default Retention | Category |
 |-------|-------------------|----------|
 | `tool_outcomes` | 90 days | high-churn |
-| `conversation_messages` | 90 days | high-churn |
+| `conversation_messages` | kept | high-churn |
 | `outcome_evaluations` | 180 days | high-churn |
 | `tool_calls` | 90 days | high-churn |
 | `telemetry_events` | 90 days | high-churn |
 | `model_outcomes` | 180 days | high-churn |
 | `route_telemetry` | 90 days | high-churn |
-| `conversation_summaries` | 365 days | low-churn |
-| `relationship_memory` | 365 days | low-churn |
+| `conversation_summaries` | kept | low-churn |
+| `relationship_memory` | kept | low-churn |
 | `timeline_events` | 365 days | low-churn |
 | `episode_events` | 365 days | low-churn |
-| `goal_progress` | 365 days | low-churn |
-| `aspect_memories` | 365 days | low-churn |
+| `goal_progress` | kept | low-churn |
+| `aspect_memories` | kept | low-churn |
 | `session_prompts` | 180 days | low-churn |
 | `audit` (by `timestamp` col) | 365 days | special |
 | `study_plans` (non-active) | 90 days | special |
@@ -373,7 +373,7 @@ usefulness_score)` writes to `tool_outcomes` and optionally inserts a
 | Table | Default Max Rows |
 |-------|------------------|
 | `tool_outcomes` | 50,000 |
-| `conversation_messages` | 200,000 |
+| `conversation_messages` | none |
 | `outcome_evaluations` | 5,000 |
 
 **Additional Cleanup** (in `_bg_cleanup`):

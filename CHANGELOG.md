@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Chats are no longer deleted after 90 days.** The daily cleanup removed old messages without telling you. Chats, journal entries, goals and memories are now kept unless you set a limit. The old limits (90 days, 365 days for summaries, 200,000 messages) were written into every settings file, so they no longer count; to have one, choose another number.
+- **Memories in Russian, Chinese, Arabic and other scripts are no longer merged by mistake.** Any two of them counted as identical.
+- **Merging similar memories can't lose them.** The originals were deleted before the merged one was saved, and that save can be refused.
+
 ## [1.7.7] — 2026-12-31
 
 ### Security

@@ -551,19 +551,19 @@
   "_comment_pin_psychology_framework_excerpt": "When true, Echo/Lilith turns get a short pinned non-clinical interaction-framework reminder (no Chroma required).",
   "pin_psychology_framework_excerpt": true,
 
-  "_comment_retention_and_caps": "Daily cleanup caps for append-only data. All optional; defaults shown.",
+  "_comment_retention_and_caps": "Daily cleanup limits. All optional; defaults shown. 0 = keep forever. Chats are kept unless you set a limit.",
   "audit_log_max_bytes": 2000000,
   "retention_research_output_days": 90,
   "worktree_orphan_max_age_seconds": 3600,
   "conversation_message_max_chars": 100000,
   "retention_tool_outcomes_days": 90,
-  "retention_conversation_messages_days": 90,
+  "retention_conversation_messages_days": 0,
   "retention_outcome_evaluations_days": 180,
-  "retention_conversation_summaries_days": 365,
+  "retention_conversation_summaries_days": 0,
   "retention_session_prompts_days": 180,
   "retention_audit_days": 365,
   "retention_completed_study_plans_days": 90,
   "retention_tool_outcomes_max_rows": 50000,
-  "retention_conversation_messages_max_rows": 200000,
+  "retention_conversation_messages_max_rows": 0,
   "retention_outcome_evaluations_max_rows": 5000
 }

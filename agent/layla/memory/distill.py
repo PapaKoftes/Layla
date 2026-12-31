@@ -5,6 +5,7 @@ Run periodically after outcome memory write.
 """
 import logging
 import re
+import unicodedata
 
 logger = logging.getLogger("layla")
 
@@ -107,17 +108,17 @@ _MAX_DISTILLED_CONTENT = 400
 
 
 def _normalize_for_similarity(text: str) -> set:
-    """Lowercase, alphanumeric tokens."""
+    """Lowercase words in any script. Marks count as letters: Hindi and Thai words fall apart without them."""
     if not text or not isinstance(text, str):
         return set()
-    cleaned = re.sub(r"[^a-z0-9\s]", " ", text.lower().strip())
+    folded = unicodedata.normalize("NFKC", text).lower()
+    cleaned = "".join(ch if unicodedata.category(ch)[0] in "LMN" else " " for ch in folded)
     return set(w for w in cleaned.split() if len(w) > 2 and w not in _STOP_WORDS)
 
 
 def _similarity(a: set, b: set) -> float:
     """Jaccard-like: |intersection| / |union|."""
-    if not a and not b:
-        return 1.0
+    # No words to compare is not a match: it once made any two Russian memories identical, and merged them.
     if not a or not b:
         return 0.0
     inter = len(a & b)
@@ -161,7 +162,9 @@ def _first_sentence(c: str) -> str:
 def _same_statement_new_value(newer: str, older: str) -> bool:
     """Same sentence with one or two words changed: "favorite color code is teal-d2c3" -> "... teal-ebab"."""
     a, b = newer.lower().split(), older.lower().split()
-    return len(a) == len(b) and 0 < sum(x != y for x, y in zip(a, b)) <= 2
+    changed = sum(x != y for x, y in zip(a, b))
+    # Most of the sentence must be the same: Chinese and Japanese have no spaces, so a whole sentence is one word.
+    return len(a) == len(b) and 0 < changed <= 2 and changed * 2 <= len(a)
 
 
 def _summarize_group(group: list[dict]) -> str:
@@ -197,6 +200,18 @@ def _summarize_group(group: list[dict]) -> str:
     return summary
 
 
+def _drop_vectors(ids: list) -> None:
+    ids = [e for e in ids if e]
+    if not ids:
+        return
+    try:
+        from layla.memory.vector_store import delete_vectors_by_ids
+
+        delete_vectors_by_ids(ids)
+    except Exception as e:
+        logger.debug("distill vector delete failed: %s", e)
+
+
 def _merge_groups(groups: list[list[dict]]) -> dict:
     """Merge pre-computed groups into distilled learnings. Returns {merged_groups, removed, added}."""
     from layla.memory.db import delete_learnings_by_id
@@ -212,19 +227,27 @@ def _merge_groups(groups: list[list[dict]]) -> dict:
         old_embedding_ids = [L["embedding_id"] for L in group if L.get("embedding_id")]
         summary = _summarize_group(group)
         try:
-            delete_learnings_by_id(ids_to_remove)
-            removed += len(ids_to_remove)
-            # Remove old vectors and add fresh one for the merged summary
             embedding_id = ""
             try:
-                from layla.memory.vector_store import add_vector, delete_vectors_by_ids, embed
-                if old_embedding_ids:
-                    delete_vectors_by_ids(old_embedding_ids)
+                from layla.memory.vector_store import add_vector, embed
                 vec = embed(summary)
                 embedding_id = add_vector(vec, {"content": summary, "type": "distilled"})
             except Exception as ve:
                 logger.debug("distill vector update failed: %s", ve)
-            save_learning(content=summary, kind="distilled", embedding_id=embedding_id)
+            # Save BEFORE deleting: the save can be refused (rate limit, quality gate), and the originals were
+            # already gone by then.
+            new_id = save_learning(content=summary, kind="distilled", embedding_id=embedding_id)
+            saved = isinstance(new_id, int) and new_id > 0
+            if not saved or new_id in ids_to_remove:
+                _drop_vectors([embedding_id])  # nothing new was stored, so nothing uses it
+            if not saved:
+                logger.debug("distill: merged memory was not saved, keeping the %d originals", len(group))
+                continue
+            kept = [L.get("embedding_id") for L in group if L.get("id") == new_id]
+            ids_to_remove = [i for i in ids_to_remove if i != new_id]
+            delete_learnings_by_id(ids_to_remove)
+            removed += len(ids_to_remove)
+            _drop_vectors([e for e in old_embedding_ids if e not in kept])
             added += 1
         except Exception as e:
             logger.debug("distill merge failed: %s", e)
