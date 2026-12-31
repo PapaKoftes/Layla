@@ -162,6 +162,21 @@ So the 7B on these backends now finishes all 17 cases. Two wastes remain: in-pro
 settings file several times before answering (about 35 s for that case), and after answering it sometimes repeats
 the memory search.
 
+## The new default models in CI
+
+The real-model CI jobs, one run each, on GitHub's CPU runners: master's last nightly (stock models) against this
+branch (abliterated models, the same sizes):
+
+| Check | Stock (SmolLM2-360M; Qwen2.5-Coder-3B) | Abliterated (Qwen2.5-Coder-0.5B; Coder-3B) |
+|---|---|---|
+| Capability eval, 4 cases (tool, grounding, memory, qa) | 2/4 | **4/4** |
+| Driven tool verification: tool picked / tool verified, of 10 | 1 / 0 | **2 / 1** |
+| Golden Q&A set, floor 20% | 47% | 40% (one case of ~15; single run) |
+| Coding pass@1, 3B, core floor 60% / hard floor 50% | passes | passes |
+
+The smallest abliterated model is at least as capable as the model it replaced on the agent checks. The golden
+Q&A difference is within one case.
+
 ## Still open
 
 - The bug 6 speed-up on Qwen4 is not measured yet: llama-server with experts in RAM needs about 16 GB free, which
