@@ -61,6 +61,7 @@ TOOLS = {
     },
     "extract_frames": {
         "dangerous": False, "require_approval": False, "risk_level": "medium",
+        "approval_unless": {"overwrite": [False, None]},
         "category": "filesystem",
         "description": "Extract individual frames from a video file at specified intervals.",
     },

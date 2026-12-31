@@ -1100,19 +1100,27 @@ def map_url(center: str = "", lat: float = 0.0, lon: float = 0.0, zoom: int = 12
     embed = f'<iframe src="https://www.openstreetmap.org/export/embed.html?bbox={lon-0.05},{lat-0.05},{lon+0.05},{lat+0.05}&layer=mapnik&marker={lat},{lon}" width="800" height="500"></iframe>'
     return {"ok": True, "center": {"lat": lat, "lon": lon}, "zoom": zoom, "osm_url": osm, "static_map_url": static, "embed_html": embed}
 
-def extract_frames(path: str, fps: float = 1.0, max_frames: int = 30, output_dir: str = "") -> dict:
+def extract_frames(path: str, fps: float = 1.0, max_frames: int = 30, output_dir: str = "", overwrite: bool = False) -> dict:
     """
     Extract frames from a video at given fps. Requires ffmpeg binary in PATH.
     ffmpeg-python package (pip install ffmpeg-python) enables probe metadata.
     Falls back to ffmpeg CLI directly if package not installed.
+    output_dir: where to save (default: a new temp folder). overwrite=true replaces frames already there (needs approval).
     """
     target = Path(path)
     if not inside_sandbox(target):
         return {"ok": False, "error": "Outside sandbox"}
     if not target.exists():
         return {"ok": False, "error": "File not found"}
-    import tempfile as _tmp
-    out_dir = Path(output_dir) if output_dir else Path(_tmp.gettempdir()) / f"frames_{target.stem}"
+    if output_dir:
+        out_dir = Path(output_dir)
+        # Every frame path goes through output_file: the first one already there (or outside the sandbox) refuses.
+        for frame in [out_dir / "frame_0001.png", *sorted(out_dir.glob("frame_*.png"))]:
+            _, refused = output_file(str(frame), frame, overwrite)
+            if refused:
+                return refused
+    else:
+        out_dir, _ = output_file("", Path(tempfile.gettempdir()) / f"frames_{target.stem}")
     out_dir.mkdir(parents=True, exist_ok=True)
     out_pattern = str(out_dir / "frame_%04d.png")
     try:

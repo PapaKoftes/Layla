@@ -165,8 +165,8 @@ def test_changing_stash_actions_ask_first(action, repo, monkeypatch):
 
 # ---- the paths that have no approval step ----------------------------------------------------------------------
 
-GATED = [("git_stash", {"action": "pop"})] + [(t, {"overwrite": True}) for t in WRITERS]
-FREE = [("git_stash", {}), ("git_stash", {"action": "list"})] + [(t, {}) for t in WRITERS]
+GATED = [("git_stash", {"action": "pop"}), ("extract_frames", {"overwrite": True})] + [(t, {"overwrite": True}) for t in WRITERS]
+FREE = [("extract_frames", {}), ("git_stash", {}), ("git_stash", {"action": "list"})] + [(t, {}) for t in WRITERS]
 
 
 def test_scheduler_and_executor_follow_the_same_rule(monkeypatch):
@@ -195,3 +195,48 @@ def test_a_tool_that_sometimes_asks_never_joins_a_batch():
     from services.agent.decision_loop import _batchable
 
     assert not _batchable({"concurrency_safe": True, "approval_unless": {"overwrite": [False]}})
+
+
+# ---- extract_frames: writes many files into a folder ------------------------------------------------------------
+
+@pytest.fixture
+def video(box):
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    w = cv2.VideoWriter(str(box / "v.avi"), cv2.VideoWriter_fourcc(*"MJPG"), 5, (32, 32))
+    for i in range(10):
+        w.write(np.full((32, 32, 3), i * 20, dtype=np.uint8))
+    w.release()
+    assert (box / "v.avi").stat().st_size, "PROBE BROKEN: no video was written"
+    return box
+
+
+def test_frames_go_to_a_new_folder_without_approval(video, monkeypatch):
+    r, queued = _dispatch(monkeypatch, video, "extract_frames", {"path": "v.avi", "output_dir": "frames"})
+    assert r["ok"] and not queued and r["frames_extracted"] and list((video / "frames").glob("frame_*.png"))
+
+
+def test_frames_outside_the_sandbox_are_refused(video, monkeypatch):
+    out = video.parent / "outside" / "frames"
+    r, _ = _dispatch(monkeypatch, video, "extract_frames", {"path": "v.avi", "output_dir": str(out)})
+    assert r["ok"] is False and "outside sandbox" in r["error"].lower() and not out.exists()
+
+
+def test_existing_frames_are_kept_until_approved(video, monkeypatch):
+    from services.tools.tool_args import invoke_tool
+
+    mine = video / "frames" / "frame_0001.png"
+    mine.parent.mkdir()
+    mine.write_bytes(KEEP)
+    args = {"path": "v.avi", "output_dir": "frames"}
+    r, _ = _dispatch(monkeypatch, video, "extract_frames", args)
+    assert r["ok"] is False and "overwrite" in r["error"] and mine.read_bytes() == KEEP
+    r, queued = _dispatch(monkeypatch, video, "extract_frames", {**args, "overwrite": True})
+    assert r["reason"] == "approval_required" and mine.read_bytes() == KEEP
+    assert invoke_tool("extract_frames", TOOLS["extract_frames"]["fn"], queued[0][1])["ok"] and mine.read_bytes() != KEEP
+
+
+def test_frames_without_a_folder_never_share_one(video, monkeypatch):
+    a, _ = _dispatch(monkeypatch, video, "extract_frames", {"path": "v.avi"})
+    b, queued = _dispatch(monkeypatch, video, "extract_frames", {"path": "v.avi"})
+    assert a["ok"] and b["ok"] and not queued and a["output_dir"] != b["output_dir"]
