@@ -71,6 +71,18 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         "required": ["path", "rows"],
         "types": {"path": str, "rows": list, "headers": list},
     },
+    "merge_pdf": {
+        "required": ["paths", "output"],
+        "types": {"paths": list, "output": str},
+    },
+    "extract_archive": {
+        "required": ["path"],
+        "types": {"path": str, "dest": str},
+    },
+    "create_archive": {
+        "required": ["paths", "output"],
+        "types": {"paths": list, "output": str, "format": str},
+    },
     "restore_file_checkpoint": {
         "required": ["checkpoint_id"],
         "types": {"checkpoint_id": str},
@@ -115,6 +127,10 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         "required": ["repo"],
         "types": {"repo": str, "remote": str, "branch": str},
     },
+    "git_pull": {
+        "required": [],  # dispatch fills in repo after this check
+        "types": {"repo": str, "remote": str, "branch": str},
+    },
     "git_revert": {
         "required": ["repo", "commit"],
         "types": {"repo": str, "commit": str, "no_commit": bool},
@@ -148,6 +164,10 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     # Outbound webhooks: both carry a model-chosen destination URL, so the schema is the first
     # thing that rejects a malformed/hallucinated call before the SSRF guard and approval gate.
+    "http_request": {
+        "required": ["url"],
+        "types": {"url": str, "method": str, "body": str, "headers": dict, "timeout": (int, float)},
+    },
     "send_webhook": {
         "required": ["url", "payload"],
         "types": {"url": str, "payload": dict, "method": str},
