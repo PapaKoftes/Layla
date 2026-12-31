@@ -31,7 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **One short outage no longer locks LiteLLM out for 5 minutes.** With a single provider, an open circuit now only moves it to the back of the queue.
 - **Ollama failures are shown.** When Ollama's engine crashed, the reply was empty.
 - **llama-server fits big models to the GPU.** Layla started it with `-ngl 999`, which forced all of Qwen4-35B-A3B onto a 16 GB card (7 tok/s). It now uses llama-server's own fitting, which keeps MoE experts in RAM.
-- **"Search your memory for ..." searches it.** On every model tested, Layla answered from the chat instead.
+- **"Search your memory for ..." searches it.** On every model tested, Layla answered from the chat instead: the quick-answer shortcut took the message as a plain question and the memory tools never ran. When you ask her to check her memory, she now searches first.
+- **Reading a folder by mistake tells the model what is in it.** `read_file` on a folder said only "Not a file", and a 7B model retried it until the turn ran out. It now lists the folder and names a file to read.
+- **Only uncensored models are recommended or downloaded**, on every hardware tier from 2 GB to Blackwell: jinx, abliterated builds, Dolphin, Hermes, Heretic. 20 of 36 catalog models, including every default, were stock refusal-trained builds. See [MODELS.md](MODELS.md).
 - **A tool call cut off inside its arguments is asked for again with more room**, instead of running with half its arguments.
 
 ## [1.7.7] — 2026-12-31

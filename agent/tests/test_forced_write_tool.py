@@ -114,3 +114,24 @@ def test_no_workspace_on_the_request_means_the_default_sandbox(tmp_path, monkeyp
     assert forced_first_tool(msg, allow_write=False, valid_tools=TOOLS, steps=[], workspace_root="") == "read_file"
     assert forced_first_tool("What is in missing.txt?", allow_write=False, valid_tools=TOOLS, steps=[],
                              workspace_root="") is None
+
+
+_MEM_TOOLS = frozenset({"reason", "think", "search_memories", "memory_search", "read_file", "list_dir"})
+
+
+@pytest.mark.parametrize("msg", [
+    "Search your saved memory for anything you know about the operator's preferred editor and report back.",
+    "Do you remember what I said about the deadline?",
+    "[Active workspace: C:/proj]\nCheck your memories for my dog's name",
+])
+def test_memory_lookup_forces_search_memories(msg):
+    assert forced_first_tool(msg, allow_write=False, valid_tools=_MEM_TOOLS, steps=[]) == "search_memories"
+
+
+def test_memory_lookup_falls_back_to_memory_search_and_only_first_decision():
+    msg = "Search your memory for the codename"
+    tools = _MEM_TOOLS - {"search_memories"}
+    assert forced_first_tool(msg, allow_write=False, valid_tools=tools, steps=[]) == "memory_search"
+    done = [{"action": "search_memories"}]
+    assert forced_first_tool(msg, allow_write=False, valid_tools=_MEM_TOOLS, steps=done) is None
+    assert forced_first_tool("What is virtual memory?", allow_write=False, valid_tools=_MEM_TOOLS, steps=[]) is None

@@ -124,4 +124,13 @@ def forced_first_tool(message: str, *, allow_write: bool, valid_tools, steps, wo
         return "shell"
     if "read_file" in tools and _named_existing_file(m, workspace_root):
         return "read_file"
+    # Live (Qwen2.5-Coder-7B in-process, 2026-12-31): "Search your saved memory for ..." with the memory_lookup
+    # routing hint in the prompt still chose reason in 3 of 3 runs, copying the few-shot "I have enough context
+    # to answer", and then told the operator to run search_memories. Read-only: nothing is bypassed.
+    from services.tools.intent_router import _is_memory_lookup
+
+    if _is_memory_lookup(_operator_words(m)):
+        for t in ("search_memories", "memory_search"):
+            if t in tools:
+                return t
     return None

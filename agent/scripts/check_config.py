@@ -203,8 +203,9 @@ def run(config_path: Path):
     print("=" * 60)
 
     if not config_path.exists():
+        # 2, not 1: "nothing to check" is not "the config is broken" (test_config_checker_clean skips on 2).
         print(f"ERROR: config file not found: {config_path}")
-        sys.exit(1)
+        sys.exit(2)
 
     all_issues: list[str] = []
     error_count = 0
@@ -239,6 +240,11 @@ def run(config_path: Path):
 
 
 if __name__ == "__main__":
-    default = Path(__file__).resolve().parent.parent / "runtime_config.json"
+    # The file Layla itself loads: LAYLA_DATA_DIR/runtime_config.json on an installed copy, else agent/.
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    try:
+        from runtime_safety import CONFIG_FILE as default
+    except Exception:
+        default = Path(__file__).resolve().parent.parent / "runtime_config.json"
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else default
     run(path)

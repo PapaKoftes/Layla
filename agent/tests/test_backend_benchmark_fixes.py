@@ -101,3 +101,44 @@ def test_ollama_stream_failure_is_shown_not_blank(monkeypatch):
         model_name="bench-jinx")
     text = "".join(gen)
     assert "CUDA error" in text and "HTTP 500" in text, text
+
+
+def test_remote_model_name_has_one_owner_the_per_backend_rule(tmp_path, monkeypatch):
+    """runtime_safety defaulted to "llama3.1" and the example config to "layla"; the default always won, so an
+    OpenAI-compatible server got "llama3.1" and LAN discovery advertised a model the machine did not have."""
+    import importlib
+    import json
+
+    (tmp_path / "runtime_config.json").write_text(json.dumps({"inference_backend": "openai_compatible"}), "utf-8")
+    monkeypatch.setenv("LAYLA_DATA_DIR", str(tmp_path))
+    import runtime_safety
+
+    importlib.reload(runtime_safety)
+    try:
+        runtime_safety.invalidate_config_cache()
+        cfg = runtime_safety.load_config()
+        assert cfg.get("inference_backend") == "openai_compatible", "PROBE BROKEN: the tmp config was not loaded"
+        assert cfg.get("remote_model_name") == ""
+        ex = json.loads((Path(runtime_safety.__file__).parent / "runtime_config.example.json").read_text("utf-8"))
+        assert ex["remote_model_name"] == ""
+    finally:
+        monkeypatch.delenv("LAYLA_DATA_DIR")
+        importlib.reload(runtime_safety)
+        runtime_safety.invalidate_config_cache()
+
+    from services.llm import inference_router as ir
+
+    seen = {}
+
+    def rec(cfg, prompt, *a, model_name=None, **k):
+        seen["model"] = model_name
+        return {"choices": [{"message": {"content": "ok"}}]}
+
+    monkeypatch.setattr(ir, "run_completion_ollama", rec)
+    monkeypatch.setattr(ir, "run_completion_openai_compatible", rec)
+    for backend, expect in (("ollama", "llama3.1"), ("openai_compatible", "layla")):
+        seen.clear()
+        cfg = {"inference_backend": backend, "remote_model_name": "", "model_override_enabled": False,
+               "llama_server_url": "http://127.0.0.1:9", "ollama_base_url": "http://127.0.0.1:9"}
+        ir.run_completion("hi", cfg_override=cfg, stop=[])
+        assert seen.get("model") == expect, (backend, seen)

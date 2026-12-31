@@ -1004,7 +1004,9 @@ def load_config() -> dict:
             "convo_turns": 6,
             "stop_sequences": ["\nUser:", " User:"],
             "completion_max_tokens": 256,
-            "remote_model_name": "llama3.1",
+            # Empty: inference_router picks per backend ("llama3.1" for Ollama, "layla" for an OpenAI-compatible
+            # server). A non-empty default here overrode that rule and was advertised to the LAN as a model.
+            "remote_model_name": "",
             "llama_server_url": None,
             # llama.cpp server only: ask the chat template to skip thinking, so short decision budgets get an answer.
             "remote_disable_thinking": True,
