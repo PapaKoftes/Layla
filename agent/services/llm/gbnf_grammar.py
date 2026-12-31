@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -138,6 +139,23 @@ def build_decision_grammar(valid_tools: Iterable[str] | None) -> str:
     ) + "\n"
 
 
+# Room for a tool call's arguments (a patch, a script, a file body) once the tool itself is known.
+ARGS_MAX_TOKENS = 1024
+_CHOSEN_TOOL = re.compile(r'^\s*\{\s*"action"\s*:\s*"tool"\s*,\s*"tool"\s*:\s*"([^"\\]+)"')
+
+
+def cut_off_tool_choice(text: str, valid_tools: Iterable[str]) -> str | None:
+    """The tool named by a decision that did not parse, or None.
+
+    The decision budget (80 tokens) is shared by the choice of tool and its arguments, so a freely chosen
+    apply_patch / run_python / long shell call is cut off inside "args": the choice is made and readable, only the
+    arguments are missing. The caller asks again for exactly that tool with ARGS_MAX_TOKENS. Call this only when
+    parse_decision returned None: a decision that fits costs no second request.
+    """
+    m = _CHOSEN_TOOL.match(text or "")
+    return m.group(1) if m and m.group(1) != "reason" and m.group(1) in valid_tools else None
+
+
 def gbnf_decoding_available() -> bool:
     """True if llama.cpp's grammar sampler is importable (no model needed to check)."""
     try:
@@ -206,10 +224,17 @@ def run_gbnf_agent_decision(
     try:
         from decision_schema import parse_decision
 
-        return parse_decision(text, valid_tools)
+        decision = parse_decision(text, valid_tools)
     except Exception as e:
         logger.debug("gbnf: parse_decision failed: %s", e)
         return None
+    if decision is None and max_tokens < ARGS_MAX_TOKENS and (chosen := cut_off_tool_choice(text, valid_tools)):
+        # Ends after one retry: the second call already has the full budget.
+        return run_gbnf_agent_decision(
+            llm, prompt, max_tokens=ARGS_MAX_TOKENS, temperature=temperature, valid_tools=valid_tools,
+            force_tool=chosen,
+        )
+    return decision
 
 
 _grammar_refused: set[str] = set()
@@ -269,10 +294,17 @@ def run_remote_gbnf_agent_decision(
     try:
         from decision_schema import parse_decision
 
-        return parse_decision(text, valid_tools)
+        decision = parse_decision(text, valid_tools)
     except Exception as e:
         logger.debug("gbnf remote: parse_decision failed: %s", e)
         return None
+    if decision is None and max_tokens < ARGS_MAX_TOKENS and (chosen := cut_off_tool_choice(text, valid_tools)):
+        # Ends after one retry: the second call already has the full budget.
+        return run_remote_gbnf_agent_decision(
+            cfg, prompt, max_tokens=ARGS_MAX_TOKENS, temperature=temperature, valid_tools=valid_tools,
+            force_tool=chosen,
+        )
+    return decision
 
 
 def run_remote_choice(cfg: dict, prompt: str, choices: list[str], *, max_items: int = 1,
