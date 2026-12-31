@@ -22,6 +22,7 @@ from layla.tools.sandbox_core import (
     _shell_executable_base,
     _write_file_limits,
     inside_sandbox,
+    output_file,
     shell_command_is_safe_whitelisted,
     shell_command_line,
 )
@@ -68,10 +69,30 @@ def read_csv(path: str, max_rows: int = 50, describe: bool = True) -> dict:
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
+def _open_duckdb(db_path: str):
+    """Open a DuckDB database for reading, with the rest of the disk and the network closed to its queries.
+
+    ``read_only`` protects only the database file: a SELECT, or a view stored in the file, can still read any path."""
+    import duckdb
+
+    conn = duckdb.connect(db_path) if db_path == ":memory:" else duckdb.connect(db_path, read_only=True)
+    try:
+        try:
+            folder = str(_get_sandbox()).replace("'", "''")
+            conn.execute(f"SET allowed_directories=['{folder}']")
+        except duckdb.Error as e:  # before DuckDB 1.2: no file at all is readable then
+            logger.debug("duckdb allowed_directories unavailable: %s", e)
+        conn.execute("SET enable_external_access=false")  # cannot be turned back on while the connection is open
+    except Exception:
+        conn.close()
+        raise
+    return conn
+
+
 def sql_query(db_path: str, query: str, limit: int = 200) -> dict:
     """
     Execute a SQL query against a SQLite or DuckDB database file.
-    READ-ONLY by default: SELECT queries only. Non-SELECT queries require allow_write.
+    READ-ONLY: one SELECT (or WITH ... SELECT). DuckDB queries can also read CSV/Parquet files inside the sandbox.
     db_path: path to .db/.sqlite/.duckdb file, or ':memory:' for DuckDB in-memory.
     """
     is_readonly = query.strip().upper().startswith("SELECT") or query.strip().upper().startswith("WITH")
@@ -101,7 +122,10 @@ def sql_query(db_path: str, query: str, limit: int = 200) -> dict:
     if ext == ".duckdb" or db_path == ":memory:":
         try:
             import duckdb
-            conn = duckdb.connect(db_path) if db_path == ":memory:" else duckdb.connect(db_path, read_only=True)
+            statements = duckdb.extract_statements(q)
+            if len(statements) != 1 or statements[0].type != duckdb.StatementType.SELECT:
+                return {"ok": False, "error": "sql_query is read-only: send one SELECT statement per call."}
+            conn = _open_duckdb(db_path)
             try:
                 rel = conn.execute(q)
                 cols = [d[0] for d in rel.description]
@@ -122,11 +146,8 @@ def sql_query(db_path: str, query: str, limit: int = 200) -> dict:
     try:
         import sqlite3 as _sql
         # Open read-only at the driver level so even a sneaky WITH-prefixed write
-        # cannot mutate the file.
-        try:
-            conn = _sql.connect(f"file:{target}?mode=ro", uri=True)
-        except Exception:
-            conn = _sql.connect(str(target))
+        # cannot mutate the file. as_uri: a '#' or '%' in the name is part of the name.
+        conn = _sql.connect(f"{target.resolve().as_uri()}?mode=ro", uri=True)
         try:
             conn.row_factory = _sql.Row
             cursor = conn.execute(q)
@@ -210,14 +231,19 @@ def schema_introspect(db_path: str) -> dict:
     if ext == ".duckdb":
         try:
             import duckdb
-            conn = duckdb.connect(str(target))
+            conn = _open_duckdb(str(target))
             try:
                 tables_raw = conn.execute("SHOW TABLES").fetchall()
                 schema = {}
                 for (table_name,) in tables_raw:
-                    cols = conn.execute(f"DESCRIBE {table_name}").fetchall()
-                    count = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()[0]
-                    sample = conn.execute(f"SELECT * FROM {table_name} LIMIT 3").fetchall()
+                    name = '"' + table_name.replace('"', '""') + '"'
+                    try:
+                        cols = conn.execute(f"DESCRIBE {name}").fetchall()
+                        count = conn.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0]
+                        sample = conn.execute(f"SELECT * FROM {name} LIMIT 3").fetchall()
+                    except duckdb.Error as e:  # e.g. a view over a file outside the sandbox
+                        schema[table_name] = {"error": str(e)[:300]}
+                        continue
                     col_names = [c[0] for c in cols]
                     schema[table_name] = {
                         "columns": [{"name": c[0], "type": c[1]} for c in cols],
@@ -568,16 +594,17 @@ def dataset_summary(path: str) -> dict:
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
-def db_backup(db_path: str, backup_path: str = "") -> dict:
-    """Backup SQLite database. backup_path: optional; default adds .bak timestamp."""
+def db_backup(db_path: str, backup_path: str = "", overwrite: bool = False) -> dict:
+    """Backup SQLite database. backup_path: optional; default adds .bak timestamp. overwrite=true replaces an existing file (needs approval)."""
     src = Path(db_path)
     if not inside_sandbox(src):
         return {"ok": False, "error": "Outside sandbox"}
     if not src.exists():
         return {"ok": False, "error": "Database not found"}
-    dest = Path(backup_path) if backup_path else src.with_suffix(f".bak_{__import__('time').strftime('%Y%m%d_%H%M%S')}{src.suffix}")
-    if not inside_sandbox(dest):
-        return {"ok": False, "error": "Backup path outside sandbox"}
+    default = src.with_suffix(f".bak_{__import__('time').strftime('%Y%m%d_%H%M%S')}{src.suffix}")
+    dest, refused = output_file(backup_path, default, overwrite)
+    if refused:
+        return refused
     try:
         import shutil
         dest.parent.mkdir(parents=True, exist_ok=True)

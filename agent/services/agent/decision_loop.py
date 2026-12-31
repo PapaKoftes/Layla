@@ -438,12 +438,12 @@ def run_decision_loop(
             bt for bt in (decision.get("batch_tools") or [])
             if isinstance(bt, dict)
             and bt.get("tool") in _VALID_TOOLS
-            and TOOLS.get(bt["tool"], {}).get("concurrency_safe")
+            and _batchable(TOOLS.get(bt["tool"], {}))
             and bt["tool"] != intent
         ] if (
             intent not in ("reason", "finish", "wakeup", "none")
             and intent in _VALID_TOOLS
-            and TOOLS.get(intent, {}).get("concurrency_safe")
+            and _batchable(TOOLS.get(intent, {}))
             and not state.get("research_lab_root")
         ) else []
 
@@ -581,6 +581,12 @@ def run_decision_loop(
 # ------------------------------------------------------------------
 # Concurrent batch helper (internal)
 # ------------------------------------------------------------------
+def _batchable(meta: dict) -> bool:
+    """The batch runs its tools without the approval step, so a tool that needs approval never joins one."""
+    return bool(meta.get("concurrency_safe")) and not (
+        meta.get("require_approval") or meta.get("approval_unless") or meta.get("dangerous"))
+
+
 def _run_concurrent_batch(
     *,
     state: dict,

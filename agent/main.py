@@ -1456,6 +1456,30 @@ async def remote_rate_limit_middleware(request: Request, call_next):
 
 
 @app.middleware("http")
+async def cross_site_middleware(request: Request, call_next):
+    """Another website must not drive Layla through the operator's browser (services/safety/origin_guard.py)."""
+    from services.safety.origin_guard import cross_site_reason, outside_peer_reason
+    try:
+        import runtime_safety
+        cfg = runtime_safety.load_config()
+    except Exception:
+        cfg = {}  # the check itself needs no config, so a broken one must not switch it off
+    outside = outside_peer_reason(request.client.host if request.client else None, cfg)
+    if outside:
+        logger.warning("refused a %s", outside)
+        return JSONResponse({"ok": False, "error": "remote_access_off",
+                             "detail": "Remote access is off, so only this computer can use Layla."}, status_code=403)
+    reason = cross_site_reason(request.method, request.url.path, request.headers, cfg)
+    if reason:
+        logger.warning("refused a %s to %s %s from origin %r", reason, request.method, request.url.path,
+                       request.headers.get("origin") or "")
+        return JSONResponse({"ok": False, "error": "cross_site_request",
+                             "detail": "Another website tried to use Layla through this browser. The request was refused."},
+                            status_code=403)
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def trace_id_middleware(request: Request, call_next):
     """Optional: add X-Trace-Id to responses for debugging. Propagate from request or generate new."""
     try:

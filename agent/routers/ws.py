@@ -29,7 +29,18 @@ async def _ws_check_auth(websocket: WebSocket) -> bool:
         import runtime_safety
         cfg = runtime_safety.load_config()
     except Exception:
-        return True  # can't load config → treat as local/dev
+        cfg = {}  # can't load config → treat as local/dev
+
+    from services.safety.origin_guard import cross_site_reason, outside_peer_reason
+
+    if outside_peer_reason(websocket.client.host if websocket.client else None, cfg):
+        await websocket.close(code=4003, reason="remote access is off")
+        return False
+    # The HTTP middleware never sees a socket upgrade, and a browser lets any page open one.
+    if cross_site_reason("WEBSOCKET", websocket.url.path, websocket.headers, cfg):
+        logger.warning("WS refused: cross-site origin %r", websocket.headers.get("origin") or "")
+        await websocket.close(code=4003, reason="cross-site request")
+        return False
 
     if not cfg.get("remote_enabled"):
         return True

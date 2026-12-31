@@ -98,7 +98,7 @@ def _run_tool_inner(
     # context is active (internal/confined callers keep working — they have their own gates).
     try:
         from services.tools.tool_permissions import check_tool_permission
-        _perm_ok, _perm_reason = check_tool_permission(tool_name)
+        _perm_ok, _perm_reason = check_tool_permission(tool_name, args)
     except Exception:
         _perm_ok, _perm_reason = True, "perm-check-unavailable"
     if not _perm_ok:

@@ -61,6 +61,14 @@ def _explain_not_a_repo(fn):
 
     return wrapper
 
+def _option_like(**values: str) -> dict | None:
+    """Refuse a value git would read as an option: a "remote" of --upload-pack=<cmd> runs that command."""
+    for name, value in values.items():
+        if str(value or "").lstrip().startswith("-"):
+            return {"ok": False, "error": f"{name} may not start with '-': {str(value)[:80]}"}
+    return None
+
+
 @_explain_not_a_repo
 def git_status(repo: str) -> dict:
     repo_path = Path(repo)
@@ -177,6 +185,8 @@ def git_push(repo: str, remote: str = "origin", branch: str = "") -> dict:
     repo_path = Path(repo)
     if not inside_sandbox(repo_path):
         return {"ok": False, "error": "Outside sandbox"}
+    if refused := _option_like(remote=remote, branch=branch):
+        return refused
     argv = ["git", "push", remote]
     if branch:
         argv.append(branch)
@@ -194,6 +204,8 @@ def git_pull(repo: str, remote: str = "origin", branch: str = "") -> dict:
     repo_path = Path(repo)
     if not inside_sandbox(repo_path):
         return {"ok": False, "error": "Outside sandbox"}
+    if refused := _option_like(remote=remote, branch=branch):
+        return refused
     argv = ["git", "pull", remote]
     if branch:
         argv.append(branch)
@@ -207,7 +219,7 @@ def git_pull(repo: str, remote: str = "origin", branch: str = "") -> dict:
 
 @_explain_not_a_repo
 def git_stash(repo: str, action: str = "list", message: str = "") -> dict:
-    """Stash changes. action: list|push|pop|apply."""
+    """Stash changes. action: list|push|pop|apply. All but list change the working tree and need approval."""
     repo_path = Path(repo)
     if not inside_sandbox(repo_path):
         return {"ok": False, "error": "Outside sandbox"}
@@ -232,6 +244,8 @@ def git_revert(repo: str, commit: str, no_commit: bool = False) -> dict:
     repo_path = Path(repo)
     if not inside_sandbox(repo_path):
         return {"ok": False, "error": "Outside sandbox"}
+    if refused := _option_like(commit=commit):
+        return refused
     argv = ["git", "revert", "--no-edit", commit]
     if no_commit:
         argv.append("--no-commit")
@@ -248,6 +262,8 @@ def git_clone(url: str, dest: str, depth: int = 0) -> dict:
     dest_path = Path(dest)
     if not inside_sandbox(dest_path):
         return {"ok": False, "error": "Destination outside sandbox"}
+    if refused := _option_like(url=url):
+        return refused
     argv = ["git", "clone", url, str(dest_path)]
     if depth:
         argv.insert(2, f"--depth={depth}")
@@ -296,6 +312,8 @@ def git_worktree_add(repo: str, path: str, branch: str = "", new_branch: str = "
         return {"ok": False, "error": str(e)}
     nb = (new_branch or "").strip()
     br = (branch or "").strip()
+    if refused := _option_like(new_branch=nb, branch=br):
+        return refused
     if nb:
         argv = ["git", "-C", str(repo_path), "worktree", "add", "-b", nb, str(wt)]
         if br:
@@ -370,7 +388,7 @@ def git_blame(repo: str, file_path: str, line_start: int = 1, line_end: int = 0)
     cmd = ["git", "blame", "--line-porcelain"]
     if line_end > 0:
         cmd += [f"-L{line_start},{line_end}"]
-    cmd.append(file_path)
+    cmd += ["--", file_path]
     try:
         r = subprocess.run(cmd, cwd=str(repo_path), capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace")
         if r.returncode != 0:

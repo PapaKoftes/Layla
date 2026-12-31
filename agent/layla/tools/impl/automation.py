@@ -48,14 +48,15 @@ def _get_scheduler():
         return None
 
 
-def _not_schedulable(tool_name: str) -> str:
+def _not_schedulable(tool_name: str, args: dict | None = None) -> str:
     """Why a tool may not be scheduled, or "". The job calls the tool directly, with nobody there to approve it."""
     import runtime_safety
+    from services.tools.tool_permissions import call_needs_approval
     from services.tools.tool_policy import denied_tools
 
     meta = TOOLS[tool_name]
-    if meta.get("require_approval") or meta.get("dangerous") or tool_name in runtime_safety.DANGEROUS_TOOLS:
-        return f"{tool_name} needs approval each time it runs, so it cannot be scheduled."
+    if call_needs_approval(tool_name, args) or meta.get("dangerous") or tool_name in runtime_safety.DANGEROUS_TOOLS:
+        return f"{tool_name} needs approval each time it runs{'' if meta.get('require_approval') or meta.get('dangerous') else ' with these arguments'}, so it cannot be scheduled."
     cfg = runtime_safety.load_config()
     if tool_name in denied_tools(cfg, TOOLS):
         return f"{tool_name} is turned off in tools_deny."
@@ -80,7 +81,7 @@ def schedule_task(
         return {"ok": False, "error": "apscheduler not installed: pip install apscheduler"}
     if tool_name not in TOOLS:
         return {"ok": False, "error": f"Unknown tool: {tool_name}. Use list_tools() to see available tools."}
-    refused = _not_schedulable(tool_name)
+    refused = _not_schedulable(tool_name, args)
     if refused:
         return {"ok": False, "reason": "not_schedulable", "error": refused}
     import uuid as _uuid

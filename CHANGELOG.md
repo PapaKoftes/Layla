@@ -5,10 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-> **Release state:** the current code is **1.7.6** (`agent/version.py`), tagged **`v1.7.6`**. The release
+> **Release state:** the current code is **1.7.7** (`agent/version.py`), tagged **`v1.7.7`**. The release
 > build runs two gates before anything publishes: a packaged smoke on the build machine (launches the real
 > payload, checks `/health` + the embedder), and a **clean-machine install** on a separate fresh Windows VM
-> (silent install, first-run model download through the app, a real model reply). Prior tags: `v1.7.5`,
+> (silent install, first-run model download through the app, a real model reply). Prior tags: `v1.7.6`, `v1.7.5`,
 > `v1.7.0`, `v1.5.0`, `v1.0.0`. (The earlier `[2.0.0] — 2026-02-22` entry was a mis-number for the first
 > release and is corrected to `[1.0.0]`, matching the `v1.0.0` tag.)
 
@@ -18,6 +18,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Saving a chart, image, QR code, speech file, video frames or database backup no longer replaces a file without asking.** `plot_chart`, `plot_scatter`, `plot_histogram`, `tts_speak`, `image_resize`, `generate_qr`, `extract_frames` and `db_backup` keep an existing file unless the call says `overwrite=true`, and that waits for your approval. Without a path, each result gets a file name of its own.
+- **Those tools refuse a path outside the sandbox.** The three plot tools, `tts_speak` and `extract_frames` wrote anywhere; `image_resize` saved under a different name without saying so.
+- **`git_stash` asks before `push`, `pop` and `apply`**, which change your files. `list` is still free.
+- **`sql_query` can no longer reach files outside the sandbox.** With a DuckDB database, a query could read any file on the disk and create or replace files, without approval. A call now runs one `SELECT`, which can read files inside the sandbox only. `schema_introspect` opens DuckDB files the same way, because a view stored in one could do the reading.
+
+### Fixed
+- `sql_query` accepts `:memory:` again, and opens SQLite files with `#` or `%` in their name.
+
+## [1.7.7] — 2026-12-31
+
+### Security
+- **A website open in your browser can no longer control Layla.** Any page could send her requests, enough to switch off `safe_mode` and turn on `tool_approval_bypass`. Requests and sockets from other sites are now refused; a site you named in `remote_cors_origins` still works.
+- **With remote access off, only this computer gets an answer.** The autostart task and the Windows service listen on the whole network, and another device could get in without a login by faking one header.
+- **Docker publishes the port to this computer only** (`127.0.0.1:8000:8000`). To reach it from elsewhere, set up remote access first.
+- **More tools ask first:** `http_request`, `git_pull`, `extract_archive`, `create_archive` and `merge_pdf`. They could send data out, bring in remote code or overwrite files without approval. They can no longer be scheduled. Reading a page with `fetch_url` still needs no approval.
+- **Git tools refuse values that git would read as options**, such as a remote that names a program to run.
 - **Only this computer can change reserved and switched-off tools.** `PUT /aspects/tool-locks` lacked the local-only check, so with remote access on and that address allowed, a signed-in remote caller could switch a denied tool back on.
 - **Remote access can no longer choose the program Layla launches or the file she loads as her model** (`model_server_dir`, `model_server_model`, `model_server_engine`, `models_dir`, `model_filename`), **or send conversations and memory to another server** (`llama_server_url`, `elasticsearch_url`, `discord_webhook_url`). These settings now change only from the machine Layla runs on.
 

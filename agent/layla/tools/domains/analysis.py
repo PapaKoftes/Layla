@@ -23,6 +23,7 @@ TOOLS = {
     },
     "plot_chart": {
         "dangerous": False, "require_approval": False, "risk_level": "low",
+        "approval_unless": {"overwrite": [False, None]},
         "category": "data",
         "description": "Generate a chart (line, bar, pie, area) from data and save it as an image.",
     },
@@ -73,11 +74,13 @@ TOOLS = {
     },
     "plot_scatter": {
         "dangerous": False, "require_approval": False, "risk_level": "low",
+        "approval_unless": {"overwrite": [False, None]},
         "category": "data",
         "description": "Generate a scatter plot from x/y data points and save it as an image.",
     },
     "plot_histogram": {
         "dangerous": False, "require_approval": False, "risk_level": "low",
+        "approval_unless": {"overwrite": [False, None]},
         "category": "data",
         "description": "Generate a histogram from numeric data with configurable bins.",
     },

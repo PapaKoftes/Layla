@@ -805,7 +805,7 @@ _EXTENDED_TOOLS = frozenset({
 _RUN_CLASS_INTENTS = frozenset({
     "fabrication_assist_run", "shell_session_start", "shell_session_manage",
     "run_tests", "pip_install", "docker_run",
-    "git_push", "git_clone", "git_worktree_add",
+    "git_push", "git_pull", "git_clone", "git_worktree_add", "http_request",
     "geometry_execute_program", "generate_gcode", "github_pr", "send_email",
     # run_skill_pack executes a third-party pack's Python entry point at the
     # operator's full privilege — the most literally run-class tool there is. It
@@ -959,8 +959,8 @@ def _handle_generic(intent: str, goal: str, ctx: DispatchContext) -> DispatchRes
         except Exception as _exc:
             logger.debug("tool_dispatch:fill_tool_args: %s", _exc, exc_info=False)
 
-    meta = TOOLS.get(intent, {})
-    needs_approval = meta.get("require_approval", False)
+    from services.tools.tool_permissions import call_needs_approval
+    needs_approval = call_needs_approval(intent, args)
     # Permission boundary (audit #1): a generic dangerous tool whose effect is CODE EXECUTION or an
     # external/network SIDE EFFECT must require allow_run specifically — allow_write alone must never
     # authorize it. Previously the generic path OR'd the flags (allow_write or allow_run), so e.g.

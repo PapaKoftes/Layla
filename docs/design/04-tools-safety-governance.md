@@ -108,6 +108,7 @@ User Message
    dict containing metadata only -- no function references. Each entry specifies:
    - `dangerous: bool` -- whether the tool can mutate state
    - `require_approval: bool` -- whether explicit approval is needed
+   - `approval_unless: {arg: [safe values]}` -- optional: only calls giving that argument another value need approval (`tool_permissions.call_needs_approval`)
    - `risk_level: str` -- `"low"`, `"medium"`, or `"high"`
    - `category: str` -- functional grouping
    - `description: str` -- human-readable purpose

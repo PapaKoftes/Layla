@@ -23,7 +23,8 @@ def test_frames_come_from_opencv_when_ffmpeg_is_missing(tmp_path, monkeypatch):
     for k in range(30):
         vw.write(np.full((24, 32, 3), k * 8, dtype=np.uint8))
     vw.release()
-    monkeypatch.setattr(general, "inside_sandbox", lambda p: True)
+    from layla.tools import sandbox_core
+    monkeypatch.setattr(sandbox_core._effective_sandbox, "path", str(tmp_path), raising=False)
     monkeypatch.setattr(shutil, "which", lambda name: None)
     monkeypatch.setitem(sys.modules, "ffmpeg", None)  # no ffmpeg-python either
     out = general.extract_frames(str(video), fps=2.0, max_frames=10, output_dir=str(tmp_path / "f"))

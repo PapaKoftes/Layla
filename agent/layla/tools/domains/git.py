@@ -37,12 +37,13 @@ TOOLS = {
         "description": "Push local commits to the remote repository.",
     },
     "git_pull": {
-        "dangerous": False, "require_approval": False, "risk_level": "low",
+        "dangerous": True, "require_approval": True, "risk_level": "medium",
         "category": "git",
         "description": "Fetch and merge changes from the remote branch into the current branch.",
     },
     "git_stash": {
         "dangerous": False, "require_approval": False, "risk_level": "low",
+        "approval_unless": {"action": ["list"]},
         "category": "git",
         "description": "Temporarily save uncommitted changes to a stash stack, or restore them.",
     },

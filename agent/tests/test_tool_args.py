@@ -134,6 +134,12 @@ def test_empty_required_string_rejected(monkeypatch):
     assert err is not None and "empty" in err["message"]
 
 
+def test_git_pull_without_a_repo_is_left_for_dispatch_to_fill_in(monkeypatch):
+    _enabled(monkeypatch)
+    from services.tools.tool_args import validate_tool_args
+    assert validate_tool_args("git_pull", {"remote": "origin"}) is None
+
+
 def test_all_dangerous_tools_have_schemas():
     """Every tool marked dangerous in domain manifests must have a TOOL_SCHEMAS entry."""
     from layla.tools import registry

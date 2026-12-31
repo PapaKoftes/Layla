@@ -22,6 +22,7 @@ from layla.tools.sandbox_core import (
     _shell_executable_base,
     _write_file_limits,
     inside_sandbox,
+    output_file,
     shell_command_is_safe_whitelisted,
     shell_command_line,
 )
@@ -307,6 +308,12 @@ def ocr_image(path: str, lang: str = "eng") -> dict:
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
+def _chart_file(output_path: str, kind: str, overwrite: object) -> tuple[Path, dict | None]:
+    import time
+    default = Path(tempfile.gettempdir()) / f"layla_{kind}_{int(time.time())}.png"
+    return output_file(output_path, default, overwrite, suffix=".png")
+
+
 def plot_chart(
     data: dict,
     chart_type: str = "bar",
@@ -314,9 +321,11 @@ def plot_chart(
     output_path: str = "",
     xlabel: str = "",
     ylabel: str = "",
+    overwrite: bool = False,
 ) -> dict:
     """
     Generate a chart and save it as PNG. Returns path to saved file.
+    output_path: where to save (default: temp file). overwrite=true replaces an existing file (needs approval).
     chart_type: 'bar' | 'line' | 'scatter' | 'pie' | 'histogram' | 'heatmap'
     data format:
     - bar/line: {"labels": [...], "values": [...]} or {"Series A": [...], "Series B": [...], "labels": [...]}
@@ -331,6 +340,9 @@ def plot_chart(
         data = {"values": list(data)}
     if not isinstance(data, dict):
         return {"ok": False, "error": "data must be an object like {\"labels\": [...], \"values\": [...]} or a list of numbers"}
+    save_path, refused = _chart_file(output_path, "chart", overwrite)
+    if refused:
+        return refused
     try:
         import matplotlib
         matplotlib.use("Agg")  # non-interactive backend, always safe
@@ -394,15 +406,6 @@ def plot_chart(
         else:
             plt.close(fig)
             return {"ok": False, "error": f"Unknown chart_type: {chart_type}"}
-
-        # Determine save path
-        if output_path:
-            save_path = Path(output_path)
-        else:
-            import tempfile
-            import time
-            tmp_dir = Path(tempfile.gettempdir())
-            save_path = tmp_dir / f"layla_chart_{int(time.time())}.png"
 
         plt.tight_layout()
         fig.savefig(str(save_path), dpi=120, bbox_inches="tight")
@@ -882,11 +885,15 @@ def sentiment_timeline(texts: list, labels: list | None = None) -> dict:
 
     return {"ok": True, "count": len(results), "avg_polarity": avg, "trend": trend, "min": round(min(scores), 4), "max": round(max(scores), 4), "timeline": results}
 
-def plot_scatter(x: list, y: list, labels: list | None = None, title: str = "", xlabel: str = "", ylabel: str = "", show_regression: bool = True, output_path: str = "") -> dict:
+def plot_scatter(x: list, y: list, labels: list | None = None, title: str = "", xlabel: str = "", ylabel: str = "", show_regression: bool = True, output_path: str = "", overwrite: bool = False) -> dict:
     """
     Scatter plot with optional linear regression line and R² annotation.
     x, y: numeric lists. labels: optional point annotations. show_regression: draw best-fit line.
+    output_path: where to save (default: temp file). overwrite=true replaces an existing file (needs approval).
     """
+    out, refused = _chart_file(output_path, "scatter", overwrite)
+    if refused:
+        return refused
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -909,22 +916,23 @@ def plot_scatter(x: list, y: list, labels: list | None = None, title: str = "", 
         ax.set_ylabel(ylabel or "y")
         ax.grid(True, alpha=0.3)
         plt.tight_layout()
-        import tempfile as _tmp
-        import time as _time
-        out = output_path or str(Path(_tmp.gettempdir()) / f"layla_scatter_{int(_time.time())}.png")
-        fig.savefig(out, dpi=120, bbox_inches="tight")
+        fig.savefig(str(out), dpi=120, bbox_inches="tight")
         plt.close(fig)
-        return {"ok": True, "chart_type": "scatter", "path": out, "points": len(x), "regression": show_regression}
+        return {"ok": True, "chart_type": "scatter", "path": str(out), "points": len(x), "regression": show_regression}
     except ImportError:
         return {"ok": False, "error": "matplotlib not installed: pip install matplotlib"}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
-def plot_histogram(data: list, bins: int = 20, title: str = "", xlabel: str = "", show_kde: bool = True, output_path: str = "") -> dict:
+def plot_histogram(data: list, bins: int = 20, title: str = "", xlabel: str = "", show_kde: bool = True, output_path: str = "", overwrite: bool = False) -> dict:
     """
     Histogram with optional KDE (kernel density) overlay and descriptive stats annotation.
     data: numeric list. bins: number of histogram bins. show_kde: overlay smooth density curve.
+    output_path: where to save (default: temp file). overwrite=true replaces an existing file (needs approval).
     """
+    out, refused = _chart_file(output_path, "hist", overwrite)
+    if refused:
+        return refused
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -948,12 +956,9 @@ def plot_histogram(data: list, bins: int = 20, title: str = "", xlabel: str = ""
         ax.set_ylabel("density" if show_kde else "frequency")
         ax.grid(True, alpha=0.3)
         plt.tight_layout()
-        import tempfile as _tmp
-        import time as _time
-        out = output_path or str(Path(_tmp.gettempdir()) / f"layla_hist_{int(_time.time())}.png")
-        fig.savefig(out, dpi=120, bbox_inches="tight")
+        fig.savefig(str(out), dpi=120, bbox_inches="tight")
         plt.close(fig)
-        return {"ok": True, "chart_type": "histogram", "path": out, "n": len(arr), "mean": round(float(arr.mean()), 4), "std": round(float(arr.std()), 4)}
+        return {"ok": True, "chart_type": "histogram", "path": str(out), "n": len(arr), "mean": round(float(arr.mean()), 4), "std": round(float(arr.std()), 4)}
     except ImportError:
         return {"ok": False, "error": "matplotlib not installed: pip install matplotlib"}
     except Exception as e:

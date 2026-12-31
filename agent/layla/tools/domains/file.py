@@ -159,7 +159,7 @@ TOOLS = {
         "description": "Parse a TOML configuration file and return its contents as structured data.",
     },
     "merge_pdf": {
-        "dangerous": False, "require_approval": False, "risk_level": "low",
+        "dangerous": True, "require_approval": True, "risk_level": "medium",
         "category": "filesystem",
         "description": "Merge multiple PDF files into a single document.",
     },
@@ -169,12 +169,12 @@ TOOLS = {
         "description": "Write structured data to a CSV file with configurable delimiter and headers.",
     },
     "extract_archive": {
-        "dangerous": False, "require_approval": False, "risk_level": "low",
+        "dangerous": True, "require_approval": True, "risk_level": "medium",
         "category": "filesystem",
         "description": "Extract a compressed archive (.zip, .tar.gz, .7z) to a target directory.",
     },
     "create_archive": {
-        "dangerous": False, "require_approval": False, "risk_level": "low",
+        "dangerous": True, "require_approval": True, "risk_level": "medium",
         "category": "filesystem",
         "description": "Create a compressed archive from files or directories.",
     },

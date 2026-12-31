@@ -55,11 +55,13 @@ TOOLS = {
     },
     "image_resize": {
         "dangerous": False, "require_approval": False, "risk_level": "low",
+        "approval_unless": {"overwrite": [False, None]},
         "category": "filesystem",
         "description": "Resize an image to specified dimensions or scale factor.",
     },
     "extract_frames": {
         "dangerous": False, "require_approval": False, "risk_level": "medium",
+        "approval_unless": {"overwrite": [False, None]},
         "category": "filesystem",
         "description": "Extract individual frames from a video file at specified intervals.",
     },
@@ -112,6 +114,7 @@ TOOLS = {
     },
     "generate_qr": {
         "dangerous": False, "require_approval": False, "risk_level": "low",
+        "approval_unless": {"overwrite": [False, None]},
         "category": "system",
         "description": "Generate a QR code image from text or a URL.",
         "requires": "qrcode",
@@ -158,6 +161,7 @@ TOOLS = {
     },
     "tts_speak": {
         "dangerous": False, "require_approval": False, "risk_level": "low",
+        "approval_unless": {"overwrite": [False, None]},
         "category": "voice",
         "description": "Convert text to speech audio using the configured TTS engine.",
     },

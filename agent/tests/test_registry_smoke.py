@@ -115,7 +115,7 @@ SKIP: dict[str, SkipReason] = {
     "fetch_url": SkipReason.NETWORK, "fetch_article": SkipReason.NETWORK,
     "check_url": SkipReason.NETWORK, "extract_links": SkipReason.NETWORK,
     "crawl_site": SkipReason.NETWORK, "rss_feed": SkipReason.NETWORK,
-    "http_request": SkipReason.NETWORK, "browser_navigate": SkipReason.NETWORK,
+    "browser_navigate": SkipReason.NETWORK,
     "browser_screenshot": SkipReason.NETWORK, "browser_search": SkipReason.NETWORK,
     "arxiv_search": SkipReason.NETWORK, "ddg_search": SkipReason.NETWORK,
     "wiki_search": SkipReason.NETWORK, "geo_query": SkipReason.NETWORK,
@@ -131,7 +131,7 @@ SKIP: dict[str, SkipReason] = {
     "git_status": SkipReason.SUBPROCESS, "git_diff": SkipReason.SUBPROCESS,
     "git_log": SkipReason.SUBPROCESS, "git_branch": SkipReason.SUBPROCESS,
     "git_blame": SkipReason.SUBPROCESS, "git_stash": SkipReason.SUBPROCESS,
-    "git_add": SkipReason.SUBPROCESS, "git_pull": SkipReason.SUBPROCESS,
+    "git_add": SkipReason.SUBPROCESS,
     "grep_code": SkipReason.SUBPROCESS, "code_lint": SkipReason.SUBPROCESS,
     "security_scan": SkipReason.SUBPROCESS, "docker_ps": SkipReason.SUBPROCESS,
     "env_info": SkipReason.SUBPROCESS, "shell_session_manage": SkipReason.SUBPROCESS,
@@ -168,7 +168,7 @@ SKIP: dict[str, SkipReason] = {
 
 # Pinned so any addition/removal forces a deliberate review (anti-accretion; the skip list is where
 # rot hides). Bump only with a matching SKIP change and a written reason above.
-EXPECTED_SKIP_COUNT = 68  # -2 more: clipboard_read/screenshot_desktop moved to GUARDED (now require_approval:True for privacy)
+EXPECTED_SKIP_COUNT = 66  # -2: http_request/git_pull now need approval (GUARDED). -2 more: clipboard_read/screenshot_desktop moved to GUARDED (now require_approval:True for privacy)
 
 
 def _is_guarded(meta: dict) -> bool:
