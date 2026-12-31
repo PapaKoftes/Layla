@@ -25,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Memories in Russian, Chinese, Arabic and other scripts are no longer merged by mistake.** Any two of them counted as identical.
 - **Merging similar memories can't lose them.** The originals were deleted before the merged one was saved, and that save can be refused.
 - `sql_query` accepts `:memory:` again, and opens SQLite files with `#` or `%` in their name.
+- **Models run in-process now get their own chat template.** Every GGUF except gpt-oss was sent raw text with no turn markers. The same Qwen2.5-Coder-7B scored 51% that way and 88% through llama-server, which applies the template.
+- **Ollama-only and LiteLLM-only setups work.** Without a local GGUF, `/agent` refused every message with "no model".
+- **`inference_backend: litellm` uses `litellm_default_model`.** It sent `remote_model_name` ("llama3.1"), which LiteLLM rejected on every turn. The new `litellm_api_base` points the default model at a server, such as a local Basalt.
+- **One short outage no longer locks LiteLLM out for 5 minutes.** With a single provider, an open circuit now only moves it to the back of the queue.
+- **Ollama failures are shown.** When Ollama's engine crashed, the reply was empty.
+- **llama-server fits big models to the GPU.** Layla started it with `-ngl 999`, which forced all of Qwen4-35B-A3B onto a 16 GB card (7 tok/s). It now uses llama-server's own fitting, which keeps MoE experts in RAM.
+- **"Search your memory for ..." searches it.** On every model tested, Layla answered from the chat instead.
+- **A tool call cut off inside its arguments is asked for again with more room**, instead of running with half its arguments.
 
 ## [1.7.7] — 2026-12-31
 
