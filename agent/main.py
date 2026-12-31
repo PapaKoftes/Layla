@@ -179,16 +179,18 @@ async def lifespan(app: FastAPI):
     if cfg.get("hardware_aware_startup", True):
         try:
             from services.infrastructure.hardware_detect import detect_hardware
-            from services.llm.model_recommender import recommend_from_hardware
+            from services.infrastructure.setup_engine import detect_gpu, recommend_model
             h = detect_hardware()
-            rec = recommend_from_hardware()
+            _vendor, _vram = detect_gpu()
+            rec = recommend_model(float(h.get("ram_gb") or 0), _vram, _vendor)
             logger.info(
-                "Hardware: %s RAM %.0fGB VRAM %.0fGB tier=%s | Recommended: %s",
+                "Hardware: %s RAM %.0fGB VRAM %.0fGB tier=%s | Recommended: %s (%s)",
                 h.get("acceleration_backend", "none"),
                 h.get("ram_gb", 0),
                 h.get("vram_gb", 0),
                 h.get("machine_tier", ""),
                 rec.get("model_tier", ""),
+                rec.get("suggestion", ""),
             )
         except Exception as e:
             logger.debug("hardware startup log skipped: %s", e)

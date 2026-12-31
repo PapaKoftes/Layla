@@ -16,152 +16,31 @@ AGENT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = AGENT_DIR.parent
 
 
-# ── Hardware probing (delegates to canonical hardware_detect) ─────────────
-
-def detect_ram_gb() -> float:
-    try:
-        from services.infrastructure.hardware_detect import detect_hardware
-        return detect_hardware()["ram_gb"]
-    except Exception:
-        try:
-            import psutil
-            return round(psutil.virtual_memory().total / (1024 ** 3), 1)
-        except Exception:
-            return 0.0
-
-
-def detect_gpu() -> tuple[str, float]:
-    """Returns (vendor, vram_gb). vendor = 'nvidia' | 'amd' | 'none'."""
-    try:
-        from services.infrastructure.hardware_detect import detect_hardware
-        h = detect_hardware()
-        vendor = h.get("gpu_vendor", "none") or "none"
-        return vendor, h.get("vram_gb", 0.0)
-    except Exception:
-        pass
-    return "none", 0.0
-
-
 def find_models() -> list[Path]:
     d = _rs.default_models_dir()
     d.mkdir(parents=True, exist_ok=True)
     return sorted(d.glob("*.gguf"))
 
 
-# ── Model recommendation (delegates to install.checks) ───────────────────
-
-def recommend_model(ram_gb: float, vram_gb: float, gpu_vendor: str) -> dict:
-    """Return recommended config settings and a model suggestion string."""
-    from install.checks import recommend_model_tier
-    return recommend_model_tier(ram_gb, vram_gb, gpu_vendor)
-
-
-# ── Config builder ─────────────────────────────────────────────────────────
-
-DEFAULTS: dict = {
-    "model_filename": "",
-    "n_ctx": 4096,
-    "n_gpu_layers": -1,
-    "n_batch": 512,
-    "n_threads": None,
-    "n_threads_batch": None,
-    "n_keep": 512,
-    "use_mmap": True,
-    "use_mlock": False,
-    "flash_attn": True,
-    "type_k": 8,
-    "type_v": 8,
-    "temperature": 0.2,
-    "top_p": 0.95,
-    "top_k": 40,
-    "repeat_penalty": 1.1,
-    "completion_max_tokens": 256,
-    "stop_sequences": ["\nUser:", " User:"],
-    "sandbox_root": str(Path.home() / "LaylaWorkspace"),
-    "safe_mode": True,
-    "uncensored": True,
-    "nsfw_allowed": True,
-    "use_chroma": True,
-    "scheduler_study_enabled": True,
-    "scheduler_interval_minutes": 30,
-    "enable_cot": True,
-    "enable_self_reflection": False,
-    "embedder_prewarm_enabled": False,
-    "voice_stt_prewarm_enabled": False,
-    "voice_tts_prewarm_enabled": False,
-    "whisper_model": "base",
-    "tts_voice": "af_heart",
-}
-
-
-def load_existing() -> dict:
-    try:
-        if _rs.CONFIG_FILE.exists():
-            return json.loads(_rs.CONFIG_FILE.read_text(encoding="utf-8-sig"))
-    except Exception:
-        pass
-    return {}
-
-
 def save_config(cfg: dict) -> None:
     _rs.atomic_write_config(cfg)
 
 
-# ── Interactive prompts (delegated to install.checks) ─────────────────────
-
+# ── Shared setup engine + prompts ──────────────────────────────────────────
+# One source of truth for the CLI wizard and the web setup flow. These used to be defined here too and then
+# rebound to setup_engine's at import time, unless that import failed, when the stale copies quietly won.
 from install.checks import prompt_ask as ask  # noqa: E402
 from install.checks import prompt_yn as yn  # noqa: E402
+from services.infrastructure.setup_engine import (  # noqa: E402,F401
+    DEFAULTS,
+    detect_gpu,
+    detect_ram_gb,
+    load_existing,
+    recommend_model,
+)
+from services.infrastructure.setup_engine import MODELS_CATALOG as _MODELS_CATALOG  # noqa: E402
 
 # ── Main wizard ────────────────────────────────────────────────────────────
-
-_MODELS_CATALOG = [
-    {
-        "key": "dolphin-mistral-7b",
-        "name": "Dolphin Mistral 7B Q4_K_M",
-        "filename": "dolphin-2.6-mistral-7b.Q4_K_M.gguf",
-        "url": "https://huggingface.co/TheBloke/dolphin-2.6-mistral-7B-GGUF/resolve/main/dolphin-2.6-mistral-7b.Q4_K_M.gguf",
-        "size_gb": 4.1,
-        "ram_gb": 6,
-        "desc": "Uncensored Mistral 7B. Fast, excellent instruction following. Best for most users.",
-    },
-    {
-        "key": "dolphin-llama3-8b",
-        "name": "Dolphin Llama3 8B Q4_K_M",
-        "filename": "dolphin-2.9.1-llama-3-8b-Q4_K_M.gguf",
-        "url": "https://huggingface.co/bartowski/dolphin-2.9.1-llama-3-8b-GGUF/resolve/main/dolphin-2.9.1-llama-3-8b-Q4_K_M.gguf",
-        "size_gb": 4.9,
-        "ram_gb": 8,
-        "desc": "Llama 3 base — newer architecture, stronger reasoning than Mistral.",
-    },
-    {
-        "key": "hermes-3-8b",
-        "name": "Hermes 3 Llama3.1 8B Q4_K_M",
-        "filename": "Hermes-3-Llama-3.1-8B-Q4_K_M.gguf",
-        "url": "https://huggingface.co/bartowski/Hermes-3-Llama-3.1-8B-GGUF/resolve/main/Hermes-3-Llama-3.1-8B-Q4_K_M.gguf",
-        "size_gb": 4.9,
-        "ram_gb": 8,
-        "desc": "Hermes NousResearch. Strong system-prompt adherence, great for aspect work.",
-    },
-    {
-        "key": "qwen2.5-coder-3b-abliterated",
-        "name": "Qwen2.5 Coder 3B abliterated Q4_K_M",
-        "filename": "Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M.gguf",
-        "url": "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-abliterated-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M.gguf",
-        "size_gb": 2.2,
-        "ram_gb": 4,
-        "desc": "Tiny but surprisingly good. For low-RAM systems (4 GB). Abliterated.",
-    },
-    {
-        "key": "dolphin-llama3-70b",
-        "name": "Dolphin Llama3 70B Q2_K",
-        "filename": "dolphin-2.9-llama3-70b-Q2_K.gguf",
-        "url": "https://huggingface.co/bartowski/dolphin-2.9-llama3-70b-GGUF/resolve/main/dolphin-2.9-llama3-70b-Q2_K.gguf",
-        "size_gb": 26.0,
-        "ram_gb": 32,
-        "desc": "Maximum capability. Needs 32+ GB RAM. Not for most systems.",
-    },
-]
-
 
 def _download_with_progress(url: str, dest: Path) -> bool:
     """Download a file with a simple progress indicator. Returns True on success."""
@@ -405,18 +284,6 @@ def run() -> int:
     return 0
 
 
-# Ensure the Web setup flow and CLI wizard share one source of truth.
-# Rebind these names to the shared engine implementation (global lookup happens at call time).
-try:
-    from services.infrastructure.setup_engine import DEFAULTS as DEFAULTS  # type: ignore[no-redef]
-    from services.infrastructure.setup_engine import MODELS_CATALOG as _MODELS_CATALOG  # type: ignore[no-redef]
-    from services.infrastructure.setup_engine import detect_gpu as detect_gpu  # type: ignore[no-redef]
-    from services.infrastructure.setup_engine import detect_ram_gb as detect_ram_gb  # type: ignore[no-redef]
-    from services.infrastructure.setup_engine import load_existing as load_existing  # type: ignore[no-redef]
-    from services.infrastructure.setup_engine import recommend_model as recommend_model  # type: ignore[no-redef]
-    from services.infrastructure.setup_engine import save_config as save_config  # type: ignore[no-redef]
-except Exception:
-    pass
 
 
 if __name__ == "__main__":

@@ -135,8 +135,7 @@ def generate_runtime_config(
     """
     Generate runtime_config.json from hardware info.
 
-    Canonical source for hardware-to-config mapping. Replaces duplicate logic
-    in installer_cli._generate_runtime_config() and first_run.recommend_model().
+    Canonical source for hardware-to-config mapping (installer_cli._generate_runtime_config).
 
     Args:
         hardware_info: dict with ram_gb, vram_gb, cpu_cores, cpu_physical,
@@ -225,46 +224,4 @@ def generate_runtime_config(
         "enable_self_reflection": False,
         "whisper_model": "base",
         "tts_voice": "af_heart",
-    }
-
-
-def recommend_model_tier(ram_gb: float, vram_gb: float, gpu_vendor: str) -> dict[str, Any]:
-    """
-    Recommend a model tier and suggestion string based on hardware.
-
-    Returns dict with 'config' (partial config overrides), 'model_tier', and 'suggestion'.
-    """
-    if vram_gb >= 24 or (gpu_vendor == "none" and ram_gb >= 64):
-        return {
-            "config": {"n_ctx": 8192, "n_gpu_layers": -1, "n_batch": 1024,
-                       "completion_max_tokens": 512, "use_mmap": True},
-            "model_tier": "large",
-            "suggestion": "Qwen2.5-72B-Instruct-abliterated-Q4_K_M or Hermes-3-Llama-3.1-70B-Uncensored-Q4_K_M",
-        }
-    if vram_gb >= 16 or (gpu_vendor == "none" and ram_gb >= 32):
-        return {
-            "config": {"n_ctx": 8192, "n_gpu_layers": -1, "n_batch": 512,
-                       "completion_max_tokens": 512, "use_mmap": True},
-            "model_tier": "medium-large",
-            "suggestion": "Qwen2.5-14B-Instruct-abliterated-Q5_K_M or Mistral-Nemo-Instruct-2407-Heretic-Q4_K_S",
-        }
-    if vram_gb >= 8 or (gpu_vendor == "none" and ram_gb >= 16):
-        return {
-            "config": {"n_ctx": 4096, "n_gpu_layers": -1, "n_batch": 512,
-                       "completion_max_tokens": 384, "use_mmap": True},
-            "model_tier": "medium",
-            "suggestion": "Qwen2.5-Coder-7B-Instruct-abliterated-Q5_K_M or Dolphin3.0-Llama3.1-8B-Q4_K_M",
-        }
-    if vram_gb >= 4 or (gpu_vendor == "none" and ram_gb >= 8):
-        return {
-            "config": {"n_ctx": 2048, "n_gpu_layers": 20, "n_batch": 256,
-                       "completion_max_tokens": 256, "use_mmap": True},
-            "model_tier": "small",
-            "suggestion": "Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M or Qwen2.5-3B-Instruct-abliterated-Q4_K_M",
-        }
-    return {
-        "config": {"n_ctx": 1024, "n_gpu_layers": 0, "n_batch": 128,
-                   "completion_max_tokens": 256, "use_mmap": True},
-        "model_tier": "tiny",
-        "suggestion": "Qwen2.5-Coder-1.5B-Instruct-abliterated-Q4_K_M or Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M",
     }

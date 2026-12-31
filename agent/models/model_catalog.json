@@ -356,13 +356,13 @@
       "category": "coding",
       "size": "7B",
       "ram_required": 8,
-      "vram_required": 8,
+      "vram_required": 6,
       "quant": "Q4_K_M",
       "download_url": "https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF/resolve/main/Qwen2.5-Coder-7B-Instruct-abliterated-Q4_K_M.gguf",
       "repo_id": "bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF",
       "filename": "Qwen2.5-Coder-7B-Instruct-abliterated-Q4_K_M.gguf",
       "uncensored": true,
-      "desc": "Qwen 2.5 Coder 7B, abliterated (huihui-ai). Code specialist, 4.7 GB. Scored 88% of agent tasks on llama-server/Ollama (docs/BACKEND_BENCHMARK_2026-12.md, stock weights)."
+      "desc": "Qwen 2.5 Coder 7B, abliterated (huihui-ai). Code specialist, 4.7 GB. Scored 88% of agent tasks on llama-server/Ollama (docs/BACKEND_BENCHMARK_2026-12.md, stock weights). Measured 5.6-5.8 GB VRAM peak at n_ctx 8192, so it runs on 8 GB cards."
     },
     {
       "name": "qwen2.5-coder-14b-abliterated-Q4_K_M",

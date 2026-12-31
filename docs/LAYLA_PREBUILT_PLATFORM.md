@@ -136,8 +136,8 @@ The platform is organized into 10 capability domains. Each domain has a purpose,
 | Module | Path | Role |
 |--------|------|------|
 | llm_gateway | `agent/services/llm_gateway.py` | Load GGUF via llama-cpp-python or remote OpenAI-compatible |
-| model_manager | `agent/services/model_manager.py` | list_models, install_model, benchmark_model, select_best_model |
-| model_recommender | `agent/services/model_recommender.py` | Rule-based model size/quantization from hardware |
+| model_manager | `agent/services/llm/model_manager.py` | list_models, benchmark_model |
+| model_selector | `agent/install/model_selector.py` | `recommend_kit`: catalog model for the detected hardware |
 | model_benchmark | `agent/services/model_benchmark.py` | Tokens/sec on load when benchmark_on_load |
 | model_router | `agent/services/model_router.py` | Task-based model selection |
 
@@ -313,7 +313,7 @@ flowchart TB
 
     subgraph Model [Model Management]
         ModelMgr[model_manager]
-        ModelRec[model_recommender]
+        ModelRec[model_selector]
         ModelBench[model_benchmark]
     end
 

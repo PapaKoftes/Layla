@@ -11,8 +11,8 @@ from pathlib import Path
 
 AGENT = Path(__file__).resolve().parent.parent
 CATALOG = AGENT / "models" / "model_catalog.json"
-TIER_TABLES = ["install/checks.py", "services/llm/model_recommender.py",
-               "services/infrastructure/setup_engine.py", "install/setup_wizard.py"]
+# Files that still name models in code (the hardware pick itself comes from the catalog via model_selector).
+TIER_TABLES = ["services/infrastructure/setup_engine.py", "install/setup_wizard.py", "services/llm/model_manager.py"]
 UNCENSORED_SOURCE = re.compile(r"abliterat|jinx|dolphin|hermes|heretic|uncensored|lumimaid|midnight", re.I)
 UNCENSORED = re.compile(r"abliterat|jinx|dolphin|hermes|heretic|uncensored|lumimaid", re.I)
 
@@ -43,11 +43,18 @@ def test_tier_tables_suggest_only_uncensored_models():
         for n in ast.walk(tree):
             if isinstance(n, ast.Dict):
                 for k, v in zip(n.keys, n.values):
-                    if isinstance(k, ast.Constant) and k.value in ("suggestion", "model_name", "name") \
-                            and isinstance(v, ast.Constant) and isinstance(v.value, str) and re.search(r"\d+B|\bB\b|70B", v.value):
+                    if not (isinstance(k, ast.Constant) and isinstance(v, ast.Constant) and isinstance(v.value, str)):
+                        continue
+                    # A label names a size ("7B"); a download is any .gguf, whatever it is called ("Phi-3-mini-4k"
+                    # has no size, and a stock file behind an abliterated label is still a stock model).
+                    if (k.value in ("suggestion", "model_name", "name") and re.search(r"\d+B|\bB\b|70B", v.value)) \
+                            or (k.value in ("filename", "url") and v.value.lower().endswith(".gguf")):
                         seen += 1
-                        for part in v.value.split(" or "):
+                        # a url is judged by its file, not its repo path (an abliterated repo can hold any file name)
+                        text = v.value.rsplit("/", 1)[-1] if k.value == "url" else v.value
+                        for part in text.split(" or "):
                             if not UNCENSORED.search(part):
                                 bad.append(f"{rel}: {part}")
-    assert seen >= 15, f"PROBE BROKEN: only {seen} model strings found in the tier tables"
+    # setup_engine.MODELS_CATALOG holds the 5 that remain; the other tables now read the catalog.
+    assert seen >= 5, f"PROBE BROKEN: only {seen} model strings found in the tier tables"
     assert not bad, bad

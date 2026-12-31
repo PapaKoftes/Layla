@@ -107,3 +107,21 @@ def test_rationale_is_human_readable():
 if __name__ == "__main__":
     import pytest
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+def test_balanced_on_a_gpu_takes_the_largest_model_that_fits_in_vram():
+    """A 7B 'sweet spot' target handed 24 and 48 GB cards a 7B. With a GPU every candidate already fits in VRAM,
+    so bigger is better; CPU-only keeps the responsive ~3B."""
+    from install import model_selector as ms
+
+    def pick(ram, vram):
+        hw = {"ram_gb": ram, "vram_gb": vram, "acceleration_backend": "cuda" if vram else "none",
+              "gpu_name": "test gpu" if vram else "none"}
+        return ((ms.recommend_kit(hw, domain="coding", prefer="balanced") or {}).get("primary") or {})
+
+    sizes = {v: ms._params_b(pick(64, v)) for v in (8, 16, 24, 48)}
+    assert sizes[8] <= sizes[16] <= sizes[24] <= sizes[48], sizes
+    assert sizes[16] >= 14 and sizes[48] >= 32, sizes
+    for v, m in ((v, pick(64, v)) for v in (8, 16, 24, 48)):
+        assert float(m["vram_required"]) <= v * ms._RAM_HEADROOM, (v, m["name"])
+    assert ms._params_b(pick(8, 0)) <= 3.0, pick(8, 0)["name"]
