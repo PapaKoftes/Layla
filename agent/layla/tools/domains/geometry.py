@@ -60,5 +60,6 @@ TOOLS = {
         "dangerous": True, "require_approval": True, "risk_level": "medium",
         "category": "fabrication",
         "description": "Generate CNC toolpaths from a GenCAD geometry program with configurable strategy.",
+        "requires_config": "geometry_external_bridge_url",
     },
 }

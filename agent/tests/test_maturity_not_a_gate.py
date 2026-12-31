@@ -42,7 +42,6 @@ _GATE_TOKEN = re.compile(r"layla-gate-[0-9A-Za-z_]+")
 FORMERLY_GATED = (
     "inline_initiative_enabled",
     "initiative_engine_enabled",
-    "autonomous_research_mode",
     "autonomous_mode",
     "initiative_project_proposals_enabled",
     "autonomy_optimizer_enabled",
@@ -59,8 +58,6 @@ GATED_DEFAULTS["inline_initiative_enabled"] = True
 GATED_DEFAULTS["initiative_project_proposals_enabled"] = True  # owner flip: proactive proposals now ship ON (text-only; approval still gates any action)
 
 # Of those six, the ones that a code path outside runtime_safety/config_schema actually READS.
-# `autonomous_research_mode` is excluded and that exclusion is load-bearing — see
-# `test_the_inert_key_did_not_get_a_fake_switch`.
 LIVE_KEYS = (
     "inline_initiative_enabled",
     "initiative_engine_enabled",
@@ -302,36 +299,6 @@ def test_every_live_key_has_a_writer():
         f"{missing} cannot be set by any settings schema, wizard flag or theme. A feature the "
         "operator cannot ask for is not gated, it is absent."
     )
-
-
-def test_the_inert_key_did_not_get_a_fake_switch():
-    """`autonomous_research_mode` has a default and had a rank-3 gate, and NOTHING reads it.
-
-    Giving it a settings switch would replace a fake gate with a fake control. maturity_engine
-    already dropped its matching unlock row for the same reason. This test fails in BOTH
-    directions: if a reader is ever wired up, it will start demanding the switch.
-    """
-    from config_schema import EDITABLE_SCHEMA
-
-    key = "autonomous_research_mode"
-    readers = subprocess.run(
-        ["git", "grep", "-l", key, "--", "*.py", "*.js", "*.html"],
-        cwd=str(AGENT_DIR.parent), capture_output=True, text=True,
-    ).stdout.split()
-    real = [f for f in readers
-            if "/tests/" not in f and not f.endswith(("runtime_safety.py", "config_schema.py",
-                                                     "feature_status.py", "maturity_engine.py"))]
-    in_schema = key in {e["key"] for e in EDITABLE_SCHEMA}
-    if real:
-        assert in_schema, (
-            f"'{key}' is now read by {real} — it does something, so it needs a switch in "
-            "EDITABLE_SCHEMA."
-        )
-    else:
-        assert not in_schema, (
-            f"'{key}' has a settings switch but nothing in the repo reads it. A control that "
-            "changes nothing is the same defect as a gate that cannot be cleared."
-        )
 
 
 @pytest.mark.parametrize("key,must_say", [

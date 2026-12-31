@@ -277,29 +277,45 @@ def docker_run(image: str, args: str = "", name: str = "", rm: bool = True) -> d
         return {"ok": False, "error": str(e)}
 
 def check_ci(repo: str, provider: str = "github") -> dict:
-    """Check CI status. repo: path or owner/repo. provider: github|gitlab."""
+    """Recent GitHub Actions runs. repo: a local clone (its origin must be on GitHub) or an owner/repo slug.
+    Private repositories need GITHUB_TOKEN in the environment."""
+    if (provider or "github").strip().lower() != "github":
+        return {"ok": False, "error": f"check_ci supports GitHub Actions only, not {provider!r}"}
+    slug = ""
     repo_path = Path(repo)
-    if repo_path.exists() and repo_path.is_dir():
-        try:
-            r = subprocess.run(["git", "remote", "get-url", "origin"], cwd=str(repo_path), capture_output=True, text=True)
-            url = (r.stdout or "").strip()
-            if "github.com" in url:
-                m = re.search(r"github\.com[/:]([\w-]+)/([\w.-]+)", url)
-                if m:
-                    owner, repo_name = m.group(1), m.group(2).replace(".git", "")
-                    api_url = f"https://api.github.com/repos/{owner}/{repo_name}/actions/runs?per_page=5"
-                    try:
-                        import urllib.request
-                        req = urllib.request.Request(api_url, headers={"Accept": "application/vnd.github.v3+json"})
-                        with urllib.request.urlopen(req, timeout=10) as resp:
-                            data = __import__("json").loads(resp.read().decode())
-                        runs = data.get("workflow_runs", [])[:5]
-                        return {"ok": True, "provider": "github", "runs": [{"name": r.get("name"), "status": r.get("status"), "conclusion": r.get("conclusion"), "created_at": r.get("created_at")} for r in runs]}
-                    except Exception as e:
-                        return {"ok": False, "error": str(e)}
-        except Exception:
-            pass
-    return {"ok": False, "error": "Could not determine repo or fetch CI status"}
+    if repo_path.is_dir():
+        r = subprocess.run(["git", "remote", "get-url", "origin"], cwd=str(repo_path), capture_output=True, text=True)
+        url = (r.stdout or "").strip()
+        m = re.search(r"github\.com[/:]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", url)
+        if not m:
+            return {"ok": False, "error": f"{repo} has no GitHub origin remote ({url or 'no origin'})"}
+        slug = f"{m.group(1)}/{m.group(2)}"
+    elif re.fullmatch(r"[\w.-]+/[\w.-]+", (repo or "").strip()):
+        slug = repo.strip()
+    else:
+        return {"ok": False, "error": f"{repo!r} is neither a local git folder nor an owner/repo slug"}
+    import json as _json
+    import os as _os
+    import urllib.error
+    import urllib.request
+
+    headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "Layla/1.0"}
+    token = _os.environ.get("GITHUB_TOKEN", "")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        req = urllib.request.Request(f"https://api.github.com/repos/{slug}/actions/runs?per_page=5", headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = _json.loads(resp.read().decode())
+    except urllib.error.HTTPError as e:
+        hint = " (private repository? set GITHUB_TOKEN)" if e.code == 404 and not token else ""
+        return {"ok": False, "repo": slug, "error": f"GitHub answered HTTP {e.code}{hint}"}
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        return {"ok": False, "repo": slug, "error": str(e)}
+    runs = data.get("workflow_runs", [])[:5]
+    return {"ok": True, "provider": "github", "repo": slug,
+            "runs": [{"name": r.get("name"), "branch": r.get("head_branch"), "status": r.get("status"),
+                      "conclusion": r.get("conclusion"), "created_at": r.get("created_at")} for r in runs]}
 
 def disk_usage(path: str = ".") -> dict:
     """Disk usage for path. Returns used/total/free in GB."""
@@ -329,6 +345,26 @@ def process_list(limit: int = 20) -> dict:
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
+
+
+def _measure_served_speed(cfg: dict) -> dict:
+    """Tokens/sec of the model server Layla is using: one short generation, timed end to end."""
+    import time as _time
+
+    from services.llm.llm_gateway import run_completion
+
+    t0 = _time.perf_counter()
+    out = run_completion("Count from 1 to 60, separated by spaces.", max_tokens=128, temperature=0.0, stream=False)
+    dt = _time.perf_counter() - t0
+    choice = ((out or {}).get("choices") or [{}])[0] if isinstance(out, dict) else {}
+    text = ((choice.get("message") or {}).get("content") or choice.get("text") or "") if isinstance(choice, dict) else ""
+    n = ((out or {}).get("usage") or {}).get("completion_tokens") if isinstance(out, dict) else None
+    if not text.strip() or text.startswith(("The model server refused", "Could not reach")):
+        return {"ok": False, "error": text.strip()[:300] or "no reply from the model server"}
+    n = int(n or max(1, len(text) // 4))
+    return {"ok": True, "backend": "model_server", "model": cfg.get("remote_model_name") or "",
+            "completion_tokens": n, "seconds": round(dt, 2), "tokens_per_sec": round(n / dt, 1) if dt > 0 else None,
+            "note": "end-to-end, including prompt processing and the HTTP round trip"}
 
 
 def benchmark_hardware(measure_speed: bool = False) -> dict:
@@ -387,9 +423,17 @@ def benchmark_hardware(measure_speed: bool = False) -> dict:
     if measure_speed:
         try:
             import runtime_safety
-            from services.llm.model_manager import benchmark_model
-            mdl = str(runtime_safety.load_config().get("model_filename") or "")
-            report["speed"] = benchmark_model(mdl) if mdl else {"ok": False, "error": "no model configured"}
+            from services.llm.inference_router import inference_backend_uses_local_gguf
+
+            cfg = runtime_safety.load_config()
+            if not inference_backend_uses_local_gguf(cfg):
+                # Time the engine that actually answers. Loading the local GGUF to "measure" it put a second
+                # model in Layla's process beside the model server (live: +8 GB RAM, every request refused).
+                report["speed"] = _measure_served_speed(cfg)
+            else:
+                from services.llm.model_manager import benchmark_model
+                mdl = str(cfg.get("model_filename") or "")
+                report["speed"] = benchmark_model(mdl) if mdl else {"ok": False, "error": "no model configured"}
         except Exception as e:
             report["speed"] = {"ok": False, "error": f"speed benchmark failed: {e}"}
     return report

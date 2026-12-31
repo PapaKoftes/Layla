@@ -43,8 +43,18 @@ export function laylaNotifyStreamPhase(row, uxKey) {
 }
 
 // ── UI timeouts from health endpoint ──────────────────────────────────────────
+/** The operator's ui_theme_preset, for a browser in which no theme has been picked yet. */
+function _applyThemePreset(d) {
+  try {
+    var preset = String((d.effective_limits || {}).ui_theme_preset || '').toLowerCase();
+    if (preset === 'gothic') preset = 'dark';
+    if (preset && !localStorage.getItem('layla_theme') && window.laylaApplyTheme) window.laylaApplyTheme(preset);
+  } catch (_e) { console.debug('theme preset:', _e); }
+}
+
 export function laylaApplyUiTimeoutsFromHealth(d) {
   if (!d) return;
+  _applyThemePreset(d);
   try {
     var lim = d.effective_limits || {};
     var ec = d.effective_config || {};
@@ -346,7 +356,7 @@ export function renderPromptTilesAndEmptyState() {
           'Layla is a multi-aspect AI agent with persistent memory. She grows with you.' +
         '</div>' +
         '<div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;font-size:0.68rem;color:var(--text-dim);line-height:1.45">' +
-          '<div><strong style="color:var(--asp-morrigan)">6 Voices</strong> — Switch between Morrigan (code), Nyx (research), Echo (empathy), Eris (creativity), Cassandra (critique), Lilith (safety) in the left panel.</div>' +
+          '<div><strong style="color:var(--asp-morrigan)">Aspects</strong> — Each one is an expert in its own field and says so when a question belongs to another. Switch between them in the left panel.</div>' +
           '<div><strong style="color:var(--asp-nyx)">Persistent Memory</strong> — She remembers conversations, learns from interactions, and improves over time. Browse in Library tab.</div>' +
           '<div><strong style="color:var(--asp-echo)">Deliberation</strong> — For complex questions, multiple aspects can debate and synthesize a response. Set mode in Settings.</div>' +
           '<div><strong style="color:var(--asp-eris)">Tools</strong> — File operations, code execution, web search, research missions. Enable in Settings &rarr; Permissions.</div>' +
@@ -892,7 +902,7 @@ export function _renderDeliberationTranscript(msgDiv, meta) {
       card.style.cssText = 'padding:6px 8px;border-left:2px solid var(--asp-' + asp + ', var(--violet));background:rgba(0,0,0,0.2);border-radius:2px';
       var header = document.createElement('div');
       header.style.cssText = 'font-size:0.66rem;font-weight:600;color:var(--asp-' + asp + ', var(--text));margin-bottom:3px;text-transform:uppercase;letter-spacing:0.08em';
-      header.textContent = (ASPECT_SYMBOLS[asp] || '◇') + ' ' + asp;
+      header.textContent = (ASPECT_SYMBOLS[asp] || ((facetMetaFromNameOrId(asp) || {}).sym) || '◇') + ' ' + asp;
       card.appendChild(header);
       var body = document.createElement('div');
       body.style.cssText = 'font-size:0.72rem;color:var(--text);line-height:1.4;white-space:pre-wrap';

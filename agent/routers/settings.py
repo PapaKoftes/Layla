@@ -51,6 +51,7 @@ _REMOTE_PROTECTED_KEYS = frozenset({
     # (re)load would exec_module() any tools.py in plugins_dir. Protect the gate itself, plus the hook /
     # skill-venv code-execution toggles.
     "plugins_enabled",
+    "plugins_disabled",
     "agent_hooks_enabled",
     "hooks_require_allow_run",
     "skill_venv_enabled",
@@ -65,6 +66,18 @@ _REMOTE_PROTECTED_KEYS = frozenset({
     "auto_approve_tools",
     "admin_mode",
     "admin_blocklist_override",
+    # A remote write must not choose which program Layla launches or which file it loads as the model:
+    # model_server_dir decides the executable, and models_dir/model_filename accept absolute paths.
+    # (The setup download routes still set model_filename, but only to a validated plain .gguf name.)
+    "model_server_dir",
+    "model_server_model",
+    "model_server_engine",
+    "models_dir",
+    "model_filename",
+    # Nor redirect conversations or memory to a server of its choosing.
+    "llama_server_url",
+    "elasticsearch_url",
+    "discord_webhook_url",
 })
 
 
@@ -109,6 +122,14 @@ def setup_status():
     performance_mode = str(cfg.get("performance_mode", "auto") or "auto").strip()
     model_valid = bool(not placeholder and _rs.is_valid_gguf(model_path))
     resolved_model = model_path.name if model_found else (available_models[0] if available_models else "")
+    if cfg.get("model_server_enabled") or cfg.get("llama_server_url"):
+        # A model server does the work, so no GGUF is needed: without this the first run said "No model found".
+        from services.llm.model_server import answering_model
+
+        model_filename, on_disk = answering_model(cfg)
+        placeholder = not model_filename
+        model_found = model_valid = bool(model_filename) and on_disk is not False
+        resolved_model = model_filename
 
     sandbox_raw = (cfg.get("sandbox_root") or "").strip()
     sandbox_root = ""

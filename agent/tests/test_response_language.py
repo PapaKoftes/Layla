@@ -50,8 +50,9 @@ def test_router_get_and_set(monkeypatch, tmp_path):
 
     saved = {}
     monkeypatch.setattr("runtime_safety.load_config", lambda: dict(saved), raising=False)
-    monkeypatch.setattr("services.infrastructure.setup_engine.save_config",
-                        lambda cfg: saved.update(cfg), raising=False)
+    import runtime_safety
+
+    monkeypatch.setattr(runtime_safety, "save_config_keys", lambda cfg, **k: saved.update(cfg), raising=False)
 
     app = FastAPI(); app.include_router(lang_router.router)
     client = TestClient(app)

@@ -101,6 +101,50 @@ def test_sync_keeps_user_files_and_edits_but_takes_upgrades(installed):
     assert (root / "packs" / "core" / "base.md").read_text(encoding="utf-8") == "release 2 core doc"
 
 
+def _new_build(shipped, when):
+    """Every file of a release carries the release's own date (git archive), changed or not."""
+    for f in shipped.rglob("*"):
+        if f.is_file():
+            os.utime(f, (when, when))
+
+
+def test_an_upgrade_never_overwrites_an_edited_shipped_file(installed):
+    """The release date is newer than the edit on every file, so going by dates alone lost the edit."""
+    rs, shipped, root = installed["rs"], installed["shipped"], installed["root"]
+    edited, untouched = root / "loose.md", root / "packs" / "core" / "base.md"
+    edited.write_text("user edited", encoding="utf-8")
+    now = time.time()
+
+    _new_build(shipped, now + 60)                             # release 2 did not change loose.md
+    (shipped / "packs" / "core" / "base.md").write_text("release 2 core doc", encoding="utf-8")
+    rs._sync_shipped_knowledge(shipped, root)
+    assert edited.read_text(encoding="utf-8") == "user edited"
+    assert untouched.read_text(encoding="utf-8") == "release 2 core doc"
+
+    (shipped / "loose.md").write_text("release 3 loose doc", encoding="utf-8")   # release 3 did
+    (shipped / "packs" / "core" / "base.md").write_text("release 3 core doc", encoding="utf-8")
+    _new_build(shipped, now + 120)
+    rs._sync_shipped_knowledge(shipped, root)
+    assert edited.read_text(encoding="utf-8") == "user edited"
+    assert untouched.read_text(encoding="utf-8") == "release 3 core doc"
+
+
+@pytest.mark.parametrize("record", [None, "not json", "[]", '{"loose.md": 1}'])
+def test_without_a_usable_record_a_differing_file_is_kept(installed, record):
+    rs, shipped, root = installed["rs"], installed["shipped"], installed["root"]
+    rec = root / rs._SHIPPED_RECORD
+    assert rec.is_file(), "PROBE BROKEN: no record was written"
+    rec.unlink() if record is None else rec.write_text(record, encoding="utf-8")
+    (root / "loose.md").write_text("user edited", encoding="utf-8")
+    (root / "packs" / "core" / "base.md").unlink()
+    _new_build(shipped, time.time() + 60)
+
+    rs._sync_shipped_knowledge(shipped, root)
+
+    assert (root / "loose.md").read_text(encoding="utf-8") == "user edited"
+    assert (root / "packs" / "core" / "base.md").is_file(), "a missing shipped file is still restored"
+
+
 def test_fetch_url_store_lands_in_the_per_user_root(installed, monkeypatch):
     from layla.tools import web as lweb
 

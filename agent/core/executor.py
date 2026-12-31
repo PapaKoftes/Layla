@@ -143,7 +143,9 @@ def _run_tool_inner(
         except Exception as e:
             logger.error("sandbox setup failed: %s", e, exc_info=True)
         try:
-            return fn(**clean_args)
+            from services.tools.tool_args import invoke_tool
+
+            return invoke_tool(tool_name, fn, clean_args)
         finally:
             try:
                 from layla.tools.registry import set_effective_sandbox

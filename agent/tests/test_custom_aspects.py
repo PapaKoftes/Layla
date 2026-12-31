@@ -114,6 +114,8 @@ def test_router_endpoints():
     r = client.post("/character/custom-aspects", json={"id": "vesper", "name": "Vesper", "base_aspect": "echo", "symbol": "✵"})
     assert r.status_code == 200 and r.json()["ok"] is True
     lst = client.get("/character/custom-aspects").json()
-    assert len(lst["base_aspects"]) == 6
+    import orchestrator
+
+    assert len(lst["base_aspects"]) == len([a for a in orchestrator._load_aspects() if not a.get("custom")])
     assert any(c["id"] == "vesper" for c in lst["custom"])
     assert client.delete("/character/custom-aspects/vesper").json()["ok"] is True

@@ -1,7 +1,7 @@
 ---
 priority: support
 domain: fabrication
-aspect: morrigan
+aspect: brigid
 summary: Sheet nesting efficiency, grain, kerf/tabs, material behavior, tear-out, vacuum hold-down, part flow.
 ---
 

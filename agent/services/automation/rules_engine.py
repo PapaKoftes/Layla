@@ -145,7 +145,10 @@ def _run_action(rule: dict, payload: dict) -> dict[str, Any]:
             return {"ok": res.get("ok", False), "action": "run_macro", "macro": macro, "result": res}
         if action == "reindex":
             from services.workspace.repo_indexer import index_workspace_repo
-            root = params.get("root") or payload.get("root") or "."
+            # git_commit events carry the folder as "repo". Never fall back to ".": that is Layla's own source.
+            root = params.get("root") or payload.get("root") or payload.get("repo")
+            if not root:
+                return {"ok": False, "action": "reindex", "error": "reindex needs params.root (a folder)"}
             res = index_workspace_repo(root)  # best-effort
             return {"ok": True, "action": "reindex", "root": str(root), "indexed": res.get("indexed", 0)}
     except Exception as e:  # noqa: BLE001
@@ -157,7 +160,6 @@ def _run_action(rule: dict, payload: dict) -> dict[str, Any]:
 def dispatch_event(event_type: str, payload: dict | None = None) -> dict[str, Any]:
     """Fire all enabled rules whose trigger matches. Never raises — best-effort."""
     payload = payload or {}
-    fired: list[dict] = []
     try:
         with _db() as conn:
             rules = [_row(r) for r in conn.execute(
@@ -167,9 +169,36 @@ def dispatch_event(event_type: str, payload: dict | None = None) -> dict[str, An
         logger.debug("automation dispatch skipped: %s", e)
         return {"ok": True, "fired": 0, "results": []}
 
-    for rule in rules:
-        if not _matches(rule, payload):
+    fired = _fire([r for r in rules if _matches(r, payload)], payload)
+    return {"ok": True, "event": event_type, "fired": len(fired), "results": fired}
+
+
+SCHEDULE_DEFAULT_MINUTES = 1440
+
+
+def run_due_schedules(now: float | None = None) -> dict[str, Any]:
+    """Fire the `schedule` rules whose own interval (params.every_minutes, default daily) has passed.
+
+    Called every few minutes by the scheduler; a new rule waits one full interval before its first run."""
+    now = time.time() if now is None else now
+    due = []
+    for rule in list_rules():
+        if rule["event"] != "schedule" or not rule["enabled"]:
             continue
+        try:
+            every = max(5.0, float(rule["params"].get("every_minutes") or SCHEDULE_DEFAULT_MINUTES))
+        except (TypeError, ValueError):
+            every = float(SCHEDULE_DEFAULT_MINUTES)
+        if now - float(rule["last_fired"] or rule["created_at"]) >= every * 60:
+            due.append(rule)
+    fired = _fire(due, {})
+    return {"ok": True, "event": "schedule", "fired": len(fired), "results": fired}
+
+
+def _fire(rules: list[dict], payload: dict) -> list[dict]:
+    """Run each rule's action and record that it fired."""
+    fired: list[dict] = []
+    for rule in rules:
         res = _run_action(rule, payload)
         fired.append({"rule": rule["name"], "id": rule["id"], **res})
         try:
@@ -180,4 +209,4 @@ def dispatch_event(event_type: str, payload: dict | None = None) -> dict[str, An
                 )
         except Exception:
             pass
-    return {"ok": True, "event": event_type, "fired": len(fired), "results": fired}
+    return fired

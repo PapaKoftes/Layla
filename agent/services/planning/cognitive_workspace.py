@@ -36,30 +36,8 @@ APPROACHES = {
 
 
 def _generate_approaches(goal: str) -> list[dict[str, Any]]:
-    """Generate 3 candidate approaches for the goal. Uses LLM when available."""
-    try:
-        from services.llm.llm_gateway import run_completion
-        prompt = (
-            f"Goal: {goal[:500]}\n\n"
-            "Three possible approaches:\n"
-            "A) Search-first: gather context (workspace_map, search_memories, web search) before reasoning\n"
-            "B) Reasoning-first: deep chain-of-thought, use tools only when needed\n"
-            "C) Tool-first: explore codebase/files immediately (read_file, grep_code, list_dir)\n\n"
-            "Output JSON: {\"approaches\": [{\"id\": \"A\", \"name\": \"Search-first\", \"brief\": \"one line\"}, ...]}"
-        )
-        out = run_completion(prompt, max_tokens=300, temperature=0.3, stream=False)
-        if isinstance(out, dict):
-            text = ((out.get("choices") or [{}])[0].get("message") or {}).get("content", "") or ""
-            if text:
-                m = re.search(r"\{[\s\S]*?\}", text)
-                if m:
-                    data = json.loads(m.group(0))
-                    approaches = data.get("approaches", [])
-                    if len(approaches) >= 2:
-                        return approaches[:3]
-    except Exception as e:
-        logger.debug("cognitive_workspace generate failed: %s", e)
-    # Fallback: return canonical approaches
+    """The three candidate approaches. They are fixed, so the model is not asked for them: its copies came back
+    without ``key``, and every evaluation then fell through to "reasoning"."""
     return [
         {"id": "A", "name": "Search-first", "brief": "Gather context before reasoning", "key": "search"},
         {"id": "B", "name": "Reasoning-first", "brief": "Deep thinking before tools", "key": "reasoning"},
@@ -83,9 +61,10 @@ def _evaluate_approaches(goal: str, approaches: list[dict]) -> dict[str, Any]:
         if isinstance(out, dict):
             text = ((out.get("choices") or [{}])[0].get("message") or {}).get("content", "") or ""
             if text:
-                m = re.search(r"\{[\s\S]*?\}", text)
-                if m:
-                    data = json.loads(m.group(0))
+                from services.llm.json_extract import first_json
+
+                data = first_json(text, "object")
+                if isinstance(data, dict):
                     chosen = (data.get("chosen") or "B").strip().upper()
                     rationale = (data.get("rationale") or "")[:200]
                     # Map A/B/C to key

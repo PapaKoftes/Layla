@@ -802,8 +802,6 @@ export async function loadAppearance() {
     const check = (id, val) => { const el = document.getElementById(id); if (el) el.checked = !!val; };
     set('app-font-size', d.ui_font_size || 16);
     set('app-anim-level', d.ui_animation_level || 'full');
-    set('ui_avatar_seed', d.ui_avatar_seed);
-    set('ui_avatar_style', d.ui_avatar_style);
     check('chat_lite_mode', d.chat_lite_mode);
     check('ui_decision_trace_enabled', d.ui_decision_trace_enabled);
     applyAppearance(d.ui_font_size || 16, d.ui_animation_level || 'full');
@@ -822,14 +820,10 @@ export async function saveAppearanceLite() {
   const body = {};
   const fontSize = val('app-font-size');
   const animLevel = val('app-anim-level');
-  const seed = val('ui_avatar_seed');
-  const style = val('ui_avatar_style');
   const lite = chk('chat_lite_mode');
   const trace = chk('ui_decision_trace_enabled');
   if (fontSize !== undefined) body.ui_font_size = parseInt(fontSize, 10);
   if (animLevel !== undefined) body.ui_animation_level = animLevel;
-  if (seed !== undefined) body.ui_avatar_seed = seed;
-  if (style !== undefined) body.ui_avatar_style = style;
   if (lite !== undefined) body.chat_lite_mode = lite;
   if (trace !== undefined) body.ui_decision_trace_enabled = trace;
 

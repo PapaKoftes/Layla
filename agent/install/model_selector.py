@@ -480,21 +480,29 @@ def recommend_kit(
     }
 
 
-# Aspect (personality) -> domain (catalog category). Each personality can provision its
-# own domain-optimized model. Spanish/other-language users can add a small language helper.
-_ASPECT_DOMAIN = {
-    "morrigan": "coding",      # the architect / coder
-    "nyx": "reasoning",        # logic, math, step-by-step
-    "cassandra": "reasoning",  # research / analysis
-    "echo": "general",         # everyday chat
-    "eris": "creative",        # writing / ideas
-    "lilith": "creative",
-}
+# Aspect (personality) -> domain (catalog category): personalities/<id>.json "model_domain". Each
+# personality can provision its own domain-optimized model.
+def _aspect_domain(aspect: str) -> str:
+    try:
+        import sys as _sys
+        from pathlib import Path as _P
+
+        _agent = str(_P(__file__).resolve().parent.parent)
+        if _agent not in _sys.path:
+            _sys.path.insert(0, _agent)
+        from services.personality.aspect_data import aspects_from_disk
+
+        for a in aspects_from_disk():
+            if str(a.get("id")).lower() == str(aspect).lower():
+                return str(a.get("model_domain") or "general")
+    except Exception:
+        pass
+    return "general"
 
 
 def recommend_aspect_kit(aspect: str, hardware_info: dict, *, prefer: str = "lite") -> dict | None:
     """Recommend a kit for a specific personality, using its domain (Castilla: per-aspect models)."""
-    domain = _ASPECT_DOMAIN.get(str(aspect).lower(), "general")
+    domain = _aspect_domain(aspect)
     return recommend_kit(hardware_info, domain=domain, prefer=prefer)
 
 

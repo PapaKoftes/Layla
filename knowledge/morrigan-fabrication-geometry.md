@@ -1,7 +1,7 @@
 ---
 priority: core
 domain: fabrication-geometry
-aspect: morrigan
+aspect: brigid
 ---
 
 # Fabrication & Geometry Reference — Morrigan's Workshop

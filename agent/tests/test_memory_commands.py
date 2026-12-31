@@ -409,3 +409,30 @@ def test_wm_short_message_ignored(tmp_path):
         assert data["active_project"] == ""
     finally:
         wm._cache.clear()
+
+
+def test_a_memory_command_works_with_a_workspace_open(monkeypatch):
+    # Live (Qwen4): with a workspace open the goal is "[Active workspace: ...]\nRemember this: ..."; the ^-anchored
+    # patterns never matched, the model said "Noted." and nothing was saved.
+    from services.memory import memory_commands as mc
+    from services.prompts.prompt_optimizer import optimize
+
+    goal = optimize("Remember this: my lathe is a Weiler", context={"workspace": r"C:\ws"})["optimized"]
+    assert goal.startswith("[Active workspace:"), f"PROBE BROKEN: goal not enriched: {goal!r}"
+    seen = []
+    monkeypatch.setattr(mc, "_handle_remember",
+                        lambda content, aspect_id="": seen.append(content) or mc.MemoryCommandResult(is_command=True))
+    assert mc.detect_and_handle(goal).is_command
+    assert seen and "Weiler" in seen[0] and "Active workspace" not in seen[0], seen
+
+
+def test_command_words_are_not_stored_or_searched():
+    # Live (Qwen4): "Remember this: my lathe..." stored "this: my lathe..."; "Recall what you remember about
+    # aluminum." searched for "what you remember about aluminum.".
+    from services.memory.memory_commands import _RECALL_RE, _REMEMBER_RE
+
+    assert _REMEMBER_RE.match("Remember this: my lathe is a Weiler").group(1) == "my lathe is a Weiler"
+    assert _REMEMBER_RE.match("remember that the spindle is 24k").group(1) == "the spindle is 24k"
+    assert _RECALL_RE.match("Recall what you remember about aluminum.").group(1) == "aluminum"
+    assert _RECALL_RE.match("What do you know about lathes?").group(1) == "lathes"
+    assert _RECALL_RE.match("recall feeds and speeds").group(1) == "feeds and speeds"

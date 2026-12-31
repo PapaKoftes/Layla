@@ -29,23 +29,27 @@ from textual.widgets import Footer, Header, Input, Log, Static
 
 BASE_URL = "http://localhost:8000"
 
-ASPECTS = [
-    ("morrigan",  "⚔  Morrigan"),
-    ("nyx",       "✦  Nyx"),
-    ("echo",      "◎  Echo"),
-    ("eris",      "⚡  Eris"),
-    ("cassandra", "⌖  Cassandra"),
-    ("lilith",    "⊛  Lilith"),
-]
+def _load_tui_aspects() -> tuple[list[tuple[str, str]], dict[str, str]]:
+    """(id, "sigil  Name") rows and {id: colour} from personalities/*.json (sigil + "tui_color")."""
+    import json as _json
 
-ASPECT_COLORS = {
-    "morrigan":  "dark_red",
-    "nyx":       "dark_magenta",
-    "echo":      "purple",
-    "eris":      "red",
-    "cassandra": "dark_blue",
-    "lilith":    "bright_red",
-}
+    rows: list[tuple[str, str]] = []
+    colors: dict[str, str] = {}
+    for f in sorted((Path(__file__).resolve().parent.parent / "personalities").glob("*.json")):
+        try:
+            d = _json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        aid = d.get("id")
+        if not aid:
+            continue
+        sig = (d.get("deliberation_cue") or {}).get("sigil") or "·"
+        rows.append((aid, f"{sig}  {d.get('name') or aid}"))
+        colors[aid] = d.get("tui_color") or "white"
+    return rows or [("morrigan", "⚔  Morrigan")], colors
+
+
+ASPECTS, ASPECT_COLORS = _load_tui_aspects()
 
 
 class LaylaApp(App):

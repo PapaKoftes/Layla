@@ -80,7 +80,7 @@ def _normalize_ip(raw) -> str | None:
     """Return a canonical IP string from a forwarding-header token, or None.
 
     Strips quotes, ``[v6]`` brackets, and a trailing ``:port`` (v4 or bracketed v6),
-    then validates via ``ipaddress`` â€” so only real IPs reach the allowlist /
+    then validates via ``ipaddress`` — so only real IPs reach the allowlist /
     rate-limit / audit sinks.
     """
     if not raw:
@@ -148,15 +148,15 @@ def real_client_ip(headers, socket_host: str | None, trusted_proxies=None) -> tu
     """Return ``(client_ip, via_proxy)``.
 
     Forwarding headers are honored ONLY when the request arrived on the loopback
-    interface (the local tunnel terminus) â€” a direct non-loopback caller's headers
+    interface (the local tunnel terminus) — a direct non-loopback caller's headers
     are ignored and its socket peer is used. Within loopback:
 
-    1. Provider-OVERWRITE headers (Cf-Connecting-Ip/True-Client-Ip) â€” unforgeable
-       by a client behind the relay â€” are trusted first.
+    1. Provider-OVERWRITE headers (Cf-Connecting-Ip/True-Client-Ip) — unforgeable
+       by a client behind the relay — are trusted first.
     2. X-Forwarded-For/Forwarded use **rightmost-trusted-hop**: with a configured
        ``tunnel_trusted_proxies`` list, walk rightâ†’left skipping trusted hops and
        take the first untrusted IP; without it, take the rightmost entry (the one
-       the trusted loopback relay appended â€” NOT the spoofable leftmost).
+       the trusted loopback relay appended — NOT the spoofable leftmost).
     3. A forwarding header present but no usable IP â‡’ treat as remote (via_proxy)
        using the socket peer, so it must still authenticate.
 
@@ -196,7 +196,7 @@ def require_auth_always(cfg) -> bool:
 
     Tri-state ``remote_require_auth_always``:
       - ``None`` (default) â‡’ **auto**: on whenever ``remote_enabled`` (so an
-        exposed instance never exempts loopback by default â€” the ssh-R/socat
+        exposed instance never exempts loopback by default — the ssh-R/socat
         header-stripping-forwarder class), off when local-only.
       - ``True``  â‡’ always require the token, even local-only.
       - ``False`` â‡’ never (explicit opt-out; loopback stays exempt even exposed).
@@ -216,7 +216,7 @@ def require_auth_always(cfg) -> bool:
 def is_direct_local(headers, socket_host: str | None) -> bool:
     """True only for a DIRECT loopback request (no proxy/tunnel in front).
 
-    Use this â€” not a bare host check â€” for any "trust the local caller" decision,
+    Use this — not a bare host check — for any "trust the local caller" decision,
     so tunnelled requests that merely *appear* to come from 127.0.0.1 are treated
     as remote.
     """

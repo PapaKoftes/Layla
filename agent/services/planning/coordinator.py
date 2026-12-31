@@ -417,8 +417,18 @@ def run_with_plan_graph(
             return step_runner({"step": node_id, "task": task, "tools": tools, "role": ""})
 
         ex = GraphExecutor(graph, executor_fn=_executor_fn)
-        results = ex.run_until_complete_parallel()
-        return {"ok": True, "results": results}
+        # If THIS thread already holds the inference lock (an agent run planning inside itself: the default
+        # serialize lock IS the inference RLock), steps on pool threads can never run the model — they wait
+        # for a lock their own parent holds, and the parent waits for them (live: every planned turn hung).
+        # The RLock is re-entrant, so the same thread can run them, one ready wave at a time.
+        try:
+            from services.llm.llm_gateway import inference_lock
+
+            same_thread = bool(inference_lock(cfg)._is_owned())
+        except Exception:
+            same_thread = False
+        results = ex.run_until_complete() if same_thread else ex.run_until_complete_parallel()
+        return {"ok": True, "results": results, "same_thread": same_thread}
     except Exception as e:
         logger.warning("run_with_plan_graph failed: %s", e)
         return {"ok": False, "error": str(e), "results": []}

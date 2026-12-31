@@ -8,7 +8,7 @@
 
 import { bus } from '../core/bus.js';
 import { appState } from '../core/state.js';
-import { cleanLaylaText, showToast } from '../services/utils.js';
+import { cleanLaylaText, showToast, stripSigils } from '../services/utils.js';
 
 // ── Per-aspect TTS voice styles (browser SpeechSynthesis fallback) ──────────
 export const TTS_VOICE_STYLES = {
@@ -29,7 +29,7 @@ function _speechText(t) {
   // fallback never speaks "Morrigan:" / "Morrigan [The Blade]:" if handed raw reply text — parity with
   // the server /voice/speak path. Then project the remaining markdown to plain speech.
   try { t = cleanLaylaText(String(t)); } catch (_e) { t = String(t); }
-  return String(t)
+  return stripSigils(t)
     .replace(/<\/?[A-Za-z][^>]*>/g, ' ')              // model-emitted inline HTML tags (parity w/ server _text_for_speech)
     .replace(/```[^\n]*\n[\s\S]*?(?:```|$)/g, ' ')   // fenced code blocks
     .replace(/`([^`]*)`/g, '$1')                       // inline code
@@ -39,7 +39,6 @@ function _speechText(t) {
     .replace(/^\s*>[ \t]?/gm, '')                      // blockquote
     .replace(/^\s*[-*+][ \t]+/gm, '')                  // list bullets
     .replace(/^\s*\d+[.)][ \t]+/gm, '')                // numbered list
-    .replace(/[⚔✦◎⚡⌖⊛]️?/g, '')                 // inline aspect sigils
     .replace(/\n{2,}/g, '. ')                          // paragraph break → pause
     .replace(/[ \t]{2,}/g, ' ')
     .trim();

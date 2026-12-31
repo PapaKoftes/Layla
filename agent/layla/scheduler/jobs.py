@@ -450,6 +450,13 @@ def _bg_repo_reindex() -> None:
             pass
 
 
+def _automation_schedule_job() -> None:
+    """Fire automation rules whose trigger is "on a schedule" and whose interval has passed."""
+    from services.automation.rules_engine import run_due_schedules
+
+    run_due_schedules()
+
+
 # ── scheduled autonomous study ─────────────────────────────────────────
 def _scheduled_study_job() -> None:
     """Run one autonomous study plan only when you're there and not gaming.

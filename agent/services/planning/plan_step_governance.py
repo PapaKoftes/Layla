@@ -234,13 +234,26 @@ def low_confidence_response(resp: dict[str, Any]) -> bool:
     return any(h in low for h in hedges)
 
 
+def agent_run_steps(resp: Any) -> list[Any]:
+    """The tool/reason steps of one agent run, whichever shape the runner returned.
+
+    autonomous_run returns the run state itself (``{"steps": [...], ...}``); HTTP-style wrappers return
+    ``{"state": {"steps": [...]}}``. Reading only the wrapped shape made every plan step that lists tools
+    fail governance with "tools_required_but_no_tool_steps" on /plans/{id}/execute, even after the tool ran.
+    """
+    if not isinstance(resp, dict):
+        return []
+    st = resp.get("state")
+    raw = st.get("steps") if isinstance(st, dict) and st.get("steps") is not None else resp.get("steps")
+    return raw if isinstance(raw, list) else []
+
+
 def _final_reply_text(resp: dict[str, Any]) -> str:
     r = str(resp.get("response") or "").strip()
     if r:
         return r
-    st = resp.get("state") if isinstance(resp.get("state"), dict) else {}
-    steps = st.get("steps") or []
-    if not isinstance(steps, list):
+    steps = agent_run_steps(resp)
+    if not steps:
         return ""
     for s in reversed(steps):
         if isinstance(s, dict) and str(s.get("action") or "") == "reason":
@@ -280,17 +293,23 @@ def validate_step_outcome(step: Any, resp: dict[str, Any]) -> tuple[bool, str]:
     if _plan_governance_reject_auto_filled() and _step_marks_tools_auto_filled(step):
         return False, "signal:step_tools_were_auto_filled"
 
-    st = resp.get("state") if isinstance(resp.get("state"), dict) else {}
-    raw_steps = st.get("steps") or []
-    steps_list: list[Any] = raw_steps if isinstance(raw_steps, list) else []
+    steps_list: list[Any] = agent_run_steps(resp)
 
+    # A tool fails the step only if its LAST call failed: a call the model corrected (wrong argument, then the
+    # right one) is a recovered step. The duplicate-call guard is not a failure either - it blocks a repeat whose
+    # result the model already has. Live (Qwen4): both failed otherwise-complete steps, and the retries took minutes.
+    _last: dict[str, dict] = {}
     for entry in steps_list:
         if not isinstance(entry, dict):
             continue
         r = entry.get("result")
-        if isinstance(r, dict) and r.get("ok") is False:
+        if isinstance(r, dict) and r.get("reason") == "tool_loop_detected":
+            continue
+        _last[str(entry.get("action"))] = r if isinstance(r, dict) else {}
+    for action, r in _last.items():
+        if r.get("ok") is False:
             reason = str(r.get("reason") or r.get("error") or "tool_error")
-            return False, f"tool:{entry.get('action')}:{reason}"
+            return False, f"tool:{action}:{reason}"
 
     resp_body = str(resp.get("response") or "")
     if _fatal_error_signal_in_response(resp_body):
@@ -305,7 +324,8 @@ def validate_step_outcome(step: Any, resp: dict[str, Any]) -> tuple[bool, str]:
         if not sok:
             return False, sreason
 
-    req_tools = _required_tool_names(step)
+    # Tools the planner filled in by itself are suggestions, not requirements (hard mode rejects those steps above).
+    req_tools = [] if _step_marks_tools_auto_filled(step) else _required_tool_names(step)
     if req_tools:
         if not steps_list:
             return False, "signal:tools_required_but_no_tool_steps"

@@ -1,7 +1,7 @@
 {
   "id": "fabrication",
   "title": "CNC & Fabrication",
-  "aspect": "morrigan",
+  "aspect": "brigid",
   "summary": "G-code, CAM workflow, nesting, feeds & speeds, sheet-goods, tooling & workholding.",
   "docs": [
     "cnc-gcode-reference.md",

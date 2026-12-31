@@ -1,0 +1,12 @@
+{
+  "id": "security",
+  "title": "Security & Reliability",
+  "aspect": "cassandra",
+  "summary": "Application security, threat modelling, incident response, root-cause analysis.",
+  "docs": [
+    "incidents-and-root-cause.md",
+    "threat-modelling.md",
+    "web-and-app-security.md"
+  ],
+  "approx_bytes": 9017
+}

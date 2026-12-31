@@ -10,7 +10,8 @@ from fastapi.responses import JSONResponse
 
 import runtime_safety
 from routers.paths import AGENT_DIR, REPO_ROOT
-from services.infrastructure.route_helpers import get_cached_plugins, sync_set_project_context
+from services.infrastructure.route_helpers import sync_set_project_context
+from services.skills.plugin_loader import current_plugins
 
 logger = logging.getLogger("layla")
 router = APIRouter(tags=["workspace"])
@@ -23,7 +24,9 @@ def platform_models():
 
         cfg = runtime_safety.load_config()
         models = list_models()
-        active = cfg.get("model_filename", "")
+        from services.llm.model_server import answering_model
+
+        active = answering_model(cfg)[0]
         catalog = []
         try:
             cat_path = AGENT_DIR / "models" / "model_catalog.json"
@@ -63,7 +66,7 @@ def platform_models():
 def platform_plugins():
     try:
         cfg = runtime_safety.load_config()
-        pl = get_cached_plugins(cfg)
+        pl = current_plugins(cfg)
         skills = []
         try:
             from layla.skills.registry import SKILLS

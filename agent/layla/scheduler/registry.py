@@ -12,6 +12,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 
 from layla.scheduler.jobs import (
+    _automation_schedule_job,
     _bg_backup,
     _bg_capability_decay,
     _bg_cleanup,
@@ -116,6 +117,8 @@ def create_scheduler(cfg: dict) -> BackgroundScheduler:
 
         # P1-9: re-embed learnings whose ChromaDB write failed (dual-write consistency)
         sched.add_job(_instrumented("reindex_failed", _bg_reindex), IntervalTrigger(minutes=30), id="reindex_failed_learnings")
+
+        sched.add_job(_instrumented("automation_schedule", _automation_schedule_job), IntervalTrigger(minutes=5), id="automation_schedule")
 
         logger.info(
             "background jobs: reflection %s min, codex %s min, memory %s min, initiative %s min, cleanup daily",

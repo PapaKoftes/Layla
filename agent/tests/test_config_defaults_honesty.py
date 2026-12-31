@@ -93,27 +93,11 @@ def test_item6_known_offenders_are_reconciled(empty_cfg):
     assert _SCHEMA_BY_KEY["max_tool_calls"]["default"] == 20
     assert eff.get("max_tool_calls") == 20
 
-    # enable_self_reflection: was schema False / static-runtime True. It IS auto-tune managed (a
-    # PROFILE_KEY), so auto-tune legitimately reverts it on the weakest tier and load_config's value
-    # is tier-dependent — the reconciliation is at the BASELINE: the schema now advertises the True
-    # static default the loader ships, instead of a False the loader never used.
-    assert "enable_self_reflection" in PROFILE_KEYS
-    assert _SCHEMA_BY_KEY["enable_self_reflection"]["default"] is True
-
-
-def test_enable_self_reflection_baseline_matches_schema_with_auto_tune_off(tmp_path, monkeypatch):
-    """The tier-independent proof for the auto-tune-managed offender: with auto-tune OFF, the
-    loader's static default must equal the schema's displayed default."""
-    p = tmp_path / "runtime_config.json"
-    p.write_text('{"auto_tune_enabled": false}', encoding="utf-8")
-    monkeypatch.setattr(rs, "CONFIG_FILE", p)
-    rs.invalidate_config_cache()
-    try:
-        eff = rs.load_config()
-    finally:
-        rs.invalidate_config_cache()
-    assert eff.get("enable_self_reflection") is True
-    assert _SCHEMA_BY_KEY["enable_self_reflection"]["default"] is True
+    # enable_self_reflection: opt-in since it was measured (services/agent/self_review.py), and no longer
+    # auto-tuned, so switching it on in Settings sticks.
+    assert "enable_self_reflection" not in PROFILE_KEYS
+    assert _SCHEMA_BY_KEY["enable_self_reflection"]["default"] is False
+    assert eff.get("enable_self_reflection") is False
 
 
 # ── (d) ITEM 7 — the two cheap/safe/dependency-free features flipped ON by default ───────────────

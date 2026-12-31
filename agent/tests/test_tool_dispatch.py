@@ -382,10 +382,29 @@ class TestGitCommitHandler:
         mock_imports.return_value = (al, rs, {})
 
         ctx = _make_ctx(allow_write=False)
+        ctx.decision = {"action": "tool", "tool": "git_commit", "args": {"message": "fix typo"}}
         result = dispatch_tool_intent("git_commit", "commit changes", ctx)
         assert result.handled is True
         assert result.flow == "break"
         assert ctx.state["status"] == "finished"
+
+    @patch("services.tools.tool_dispatch._imports")
+    def test_a_call_that_cannot_run_is_not_queued(self, mock_imports):
+        """No commit message: approving it could only fail, so nothing is queued and the model is told what the
+        tool takes (live, run_tests/scan_repo were queued with a `path` they do not accept)."""
+        al = MagicMock()
+        al._has_any_grant.return_value = False
+        al._format_steps.return_value = "[]"
+        rs = MagicMock()
+        rs.is_tool_allowed.return_value = False
+        mock_imports.return_value = (al, rs, {})
+
+        ctx = _make_ctx(allow_write=False)
+        result = dispatch_tool_intent("git_commit", "commit changes", ctx)
+        assert result.flow == "continue"
+        al._write_pending.assert_not_called()
+        last = ctx.state["steps"][-1]["result"]
+        assert last["ok"] is False and "message" in last["error"] and "accepted_args" in last
 
 
 class TestUnderstandFileHandler:

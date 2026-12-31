@@ -309,7 +309,7 @@ def _get_effective_config(base_cfg: dict) -> dict:
     return _apply_lite_mode_overrides(_get_effective_config_impl(base_cfg))
 
 
-# Placeholder for sanitized assistant turns in convo_block (never use "I replied." ÃÃÃ¶ model repeats it)
+# Placeholder for sanitized assistant turns in convo_block (never use "I replied." - the model repeats it)
 _SANITIZED_PLACEHOLDER = "[...]"
 
 # UX interaction states (UI layer only; no change to decision logic)
@@ -537,6 +537,7 @@ def autonomous_run(
     skip_engineering_pipeline: bool = False,
     context_files: list[str] | None = None,
     sampling: dict | None = None,
+    nested_plan_step: bool = False,
 ) -> dict:
     # Prompt optimizer: enhance user goal before processing (graceful; never blocks)
     # Preserve the original user-authored goal text so downstream code can refer to
@@ -604,8 +605,12 @@ def autonomous_run(
                 return _mem_early
         except Exception as _mem_e:
             logger.debug("pre-lock memory-command fast path skipped: %s", _mem_e)
-        with schedule_slot(priority=priority):
-            with _autonomous_run_serialize_lock(workspace_root):
+        from services.llm.llm_gateway import routing_goal as _routing_goal
+        # A plan step run INSIDE a run (run_setup's planning block) is covered by its parent's slot and
+        # workspace lock, held on another thread; taking them again deadlocked every planned turn.
+        _nul = __import__("contextlib").nullcontext
+        with (_nul() if nested_plan_step else schedule_slot(priority=priority)), _routing_goal(goal):
+            with (_nul() if nested_plan_step else _autonomous_run_serialize_lock(workspace_root)):
                 return _autonomous_run_impl(
                     goal, context, workspace_root, allow_write, allow_run,
                     conversation_history, aspect_id, show_thinking, stream_final,

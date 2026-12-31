@@ -15,14 +15,6 @@ logger = logging.getLogger("layla")
 
 _fingerprint_lock = threading.Lock()
 
-_ASPECT_LEARNING_TYPE: dict = {
-    "morrigan": "strategy",
-    "nyx": "fact",
-    "echo": "preference",
-    "eris": "fact",
-    "lilith": "identity",
-    "cassandra": "fact",
-}
 from constants import GREETING_WORDS as _GREETING_WORDS  # P2-8
 
 _recent_learning_fingerprints: collections.OrderedDict = collections.OrderedDict()

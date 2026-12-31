@@ -54,11 +54,12 @@ def _goal_view(goal: dict) -> dict[str, Any]:
 
 
 def goal_dashboard(project_id: str = "") -> dict[str, Any]:
-    """Active goals with derived progress/momentum status."""
-    from layla.memory.user_profile import get_active_goals
+    """Active goals with derived progress/momentum status, and the paused ones by name."""
+    from layla.memory.user_profile import get_active_goals, get_paused_goals
     goals = [_goal_view(g) for g in get_active_goals(project_id)]
     return {
         "goals": goals,
+        "paused": [{"id": g["id"], "title": g["title"]} for g in get_paused_goals()],
         "counts": {
             "total": len(goals),
             "stalled": sum(1 for g in goals if g["status"] == "stalled"),

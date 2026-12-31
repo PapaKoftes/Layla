@@ -1014,11 +1014,14 @@ export function refreshContentPolicyToggles() {
 export function initApp() {
   // Theme restore (3-way: dark/Gothic default, light/Soft Day, obsidian)
   try {
-    var th = localStorage.getItem('layla_theme') || 'dark';
+    var chosen = localStorage.getItem('layla_theme');
+    var th = chosen || 'dark';
     document.body.classList.remove('theme-light', 'theme-obsidian');
     if (th === 'light') document.body.classList.add('theme-light');
     else if (th === 'obsidian') document.body.classList.add('theme-obsidian');
     if (typeof window.laylaApplyTheme === 'function') window.laylaApplyTheme(th); // sync control labels + aspect hues
+    // Applying stores the theme. Nobody chose this one, so leave the slot free for ui_theme_preset (chat-render.js).
+    if (!chosen) localStorage.removeItem('layla_theme');
   } catch (_e) { console.debug('app:', _e); }
   // Accessibility restore (high-contrast / larger-targets / legible / underline / text-scale)
   try { if (typeof window.laylaApplyA11y === 'function') window.laylaApplyA11y(); } catch (_e) {}

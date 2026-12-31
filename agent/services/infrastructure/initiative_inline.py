@@ -1,6 +1,11 @@
 """
 Optional one-line inline suggestion appended to the assistant reply (North Star initiative, gated).
-No extra LLM call. Default off: config inline_initiative_enabled.
+No extra LLM call. Config: inline_initiative_enabled (on by default).
+
+The suggestion is read by the OPERATOR, so it must be something the operator can act on. Live 2026-12-15:
+replies ended "you used `list_dir` repeatedly - consider a helper script..." - advice to the model about its
+own tool calls, shown to a person who never called list_dir. Agent-facing hints (call patterns, "checkpoint",
+"verify with read_file") are gone; with nothing operator-actionable to say, no line is added.
 """
 from __future__ import annotations
 
@@ -32,19 +37,6 @@ def maybe_append_inline_suggestion(text: str, state: dict[str, Any], cfg: dict[s
             "Next: if you are converting DXF→machine motion, batch geometry_extract_machining_ir (or equivalent) "
             "before post/G-code, and sanity-check units/stock once for the whole batch."
         )
-    if not suggestion:
-        actions = [str(s.get("action") or "") for s in tool_steps if s.get("action")]
-        top_action, top_n = Counter(actions).most_common(1)[0] if actions else ("", 0)
-        if top_n >= 2 and top_action and top_action not in ("reason", "think", "none"):
-            suggestion = (
-                f"Next: you used `{top_action}` repeatedly — consider a helper script, batch op, or one read that "
-                "covers all targets instead of the same call pattern."
-            )
-    if not suggestion and len(tool_steps) >= 3:
-        suggestion = (
-            "Next: checkpoint — restate the sub-goal for this multi-step workflow and confirm the last tool "
-            "results match before adding more steps."
-        )
     if bool(cfg.get("initiative_engine_enabled", False)):
         try:
             from services.infrastructure.initiative_engine import collect_initiative_hints
@@ -64,8 +56,8 @@ def maybe_append_inline_suggestion(text: str, state: dict[str, Any], cfg: dict[s
             sc = float(ev.get("score") or 1.0)
             if sc < 0.55 or int(ev.get("tool_fail") or 0) >= 1:
                 suggestion = (
-                    "Next: outcome looks fragile — add a read/verify step (read_file, grep_code, or a narrow test) "
-                    "before more writes or runs."
+                    "Next: a step in this answer failed or came back weak - check the result above before "
+                    "relying on it."
                 )
         except Exception:
             pass
@@ -77,8 +69,6 @@ def maybe_append_inline_suggestion(text: str, state: dict[str, Any], cfg: dict[s
             suggestion = "Next: add or update a short docstring or README section for the surface you changed."
         elif any(k in goal for k in ("refactor", "clean", "lint")):
             suggestion = "Next: run lint on touched files and fix any new issues before expanding scope."
-        else:
-            suggestion = "Next: verify the change with read_file or a quick grep for call sites you may have missed."
 
     codex_warm = False
     wp = (state.get("workspace_root") or "").strip()

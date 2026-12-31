@@ -90,36 +90,15 @@ _TESTCLIENT_FILES = [
     "test_mission_api.py",
 ]
 
-# Tests that call autonomous_run() directly → eventually reach llm_gateway →
-# llama_cpp which SIGILL on CI runners (pre-compiled llama-cpp-python uses
-# AVX-512/VNNI instructions unsupported by GitHub Actions VMs).
-# SIGILL is process-fatal so even one bad test kills the entire pytest session.
-_LLAMA_CPP_FILES = [
-    "test_agent_loop.py",
-    "test_agent_loop_batch_tools.py",
-    "test_completion.py",
-    "test_engineering_pipeline.py",
-    "test_goal_preservation.py",
-    "test_in_loop_plan_governance.py",
-    "test_plan_step_tool_allowlist.py",
-    "test_project_memory.py",
-    "test_structured_retry.py",
-    "test_reasoning_classifier.py",
-]
-
 # Opt-in to exercise a REAL local model (the inference-smoke job sets this). Without
 # it, real-Llama tests are skipped and Llama is stubbed — so the suite is green on ANY
 # machine, including a dev box with real llama-cpp installed (which would otherwise hang
 # loading a real model on every loop test). See .planning/phases/12-*/CONTEXT.md.
 _REAL_LLM = bool(os.environ.get("LAYLA_TEST_REAL_LLM"))
 
-collect_ignore: list[str] = []
-# R6: _TESTCLIENT_FILES are no longer collection-skipped on CI — LAYLA_MINIMAL_STARTUP
-# (set above) makes their TestClient lifespan non-blocking, so they run everywhere.
-# Default-skip the real-Llama loop tests unless explicitly opted in. (On CI they were
-# always skipped; locally with real llama-cpp they'd run a real model and hang.)
-if not _REAL_LLM:
-    collect_ignore.extend(_LLAMA_CPP_FILES)
+# No file is left out of collection. Ten used to be (62 tests: the agent loop, batch tools, in-loop plans) because they
+# could reach a native llama.cpp build the CI machines cannot run; _block_llama_cpp_on_ci below prevents exactly that,
+# and in the meantime three of them had broken without anyone seeing it.
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -154,6 +133,38 @@ def _block_llama_cpp_on_ci():
         llama_cpp.Llama = _orig  # type: ignore[misc,assignment]
     except ImportError:
         yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_operator_graph_migration(tmp_path_factory):
+    """Tests never import the operator's knowledge graph. On a checkout that has been run live, the
+    one-time legacy migration copied agent/layla/memory/knowledge_graph.graphml into every test's data dir,
+    so head-budget tests saw a graph section CI never has (and failed only on a used checkout). Point the
+    legacy source at a path that does not exist; GRAPH_PATH and its snapshot move together so the module
+    is not treated as overridden (same idiom as test_memory_graph_data_dir)."""
+    from unittest.mock import patch
+
+    from layla.memory import memory_graph as mg
+
+    nowhere = tmp_path_factory.mktemp("no_legacy_graph") / "knowledge_graph.graphml"
+    with patch.object(mg, "GRAPH_PATH", nowhere), patch.object(mg, "_DEFAULT_GRAPH_PATH", nowhere):
+        yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_native_gpu_probe():
+    """Unit tests never probe real GPU offload: the first llama.cpp backend load could exceed the
+    per-test timeout on CI Windows runners (see auto_tune._GPU_OFFLOAD), and results must not depend
+    on the machine. Tests of the probe itself reset auto_tune._GPU_OFFLOAD to None."""
+    if _REAL_LLM:
+        yield
+        return
+    from services.infrastructure import auto_tune
+
+    prev = auto_tune._GPU_OFFLOAD
+    auto_tune._GPU_OFFLOAD = False
+    yield
+    auto_tune._GPU_OFFLOAD = prev
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -381,9 +392,23 @@ def populated_profile(tmp_path):
             last_discussed="prompt assembly token budgets and the protected prefix",
         )
 
+        # 4) A small knowledge graph whose labels match an ordinary coding goal — a real profile has one,
+        # and its one-line association section is what used to take the last of the budget and starve
+        # the reference docs ("knowledge"). Per-test path (overridden mode), so it never leaks.
+        from unittest.mock import patch as _patch
+
+        from layla.memory import memory_graph as _mg
+
+        _graph_cm = _patch.object(_mg, "GRAPH_PATH", tmp_path / "populated_knowledge_graph.graphml")
+        _graph_cm.start()
+        for _label in ("python packaging conventions for this repo", "code review checklist for the agent loop",
+                       "python bug triage: reproduce first, then fix"):
+            _mg.add_node(_label)
+
         try:
             yield db_path
         finally:
+            _graph_cm.stop()
             if hasattr(db_mod, "_MIGRATED"):
                 db_mod._MIGRATED = False  # type: ignore[attr-defined]
             if hasattr(mig, "_MIGRATED"):

@@ -41,6 +41,7 @@ _AUTONOMOUS_KW_KEYS = frozenset({
     "resume_execution_state",
     "coordinator_trace",
     "context_files",
+    "nested_plan_step",
 })
 
 
@@ -90,7 +91,16 @@ def _run_agent_step(
     try:
         kw = _filter_autonomous_kwargs(base_kwargs)
         r1 = agent_run_fn(step_goal, **kw)
-        if _is_low_quality(r1):
+        # Retry a thin answer only when the step did no tool work. The retry ("Improve this answer: <empty>")
+        # used no tools and REPLACED a result that had written the file, so step governance judged the retry
+        # and failed the step: "tools_required_but_no_tool_steps" (live, /plans/{id}/execute).
+        from services.planning.plan_step_governance import agent_run_steps
+
+        _did_work = any(
+            isinstance(s, dict) and s.get("action") not in (None, "", "reason", "think", "none", "pre_read_probe")
+            for s in agent_run_steps(r1)
+        )
+        if _is_low_quality(r1) and not _did_work:
             improve = f"Improve this answer:\n{r1.get('response', '')}\nBe precise and concise."
             return agent_run_fn(improve, **kw)
         return r1
@@ -193,6 +203,8 @@ def build_planning_bias_prompt(
     preferred_strategy: str | None = None,
 ) -> str:
     """Prior-turn evaluation + recent tool failures + persona + toolchain hint for create_plan."""
+    if not (cfg or {}).get("planning_outcome_bias_enabled", True):
+        return ""
     parts: list[str] = []
     try:
         from services.infrastructure.session_context import get_or_create_session
@@ -403,10 +415,9 @@ def create_plan(
         ).get("content", "") or (out.get("choices") or [{}])[0].get("text", "")
         if not text:
             return []
-        m = re.search(r"\[[\s\S]*?\]", text)
-        if not m:
-            return []
-        steps = json.loads(m.group(0))
+        from services.llm.json_extract import first_json
+
+        steps = first_json(text, "array")
         if not isinstance(steps, list):
             return []
         result = []

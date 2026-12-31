@@ -15,7 +15,7 @@ Settings UI and `GET /settings/schema` read. Edit settings in the Settings panel
 | `sandbox_root` | string | — |  | Workspace root. Layla can only read/write within this path. |
 | `temperature` | number | `0.2` | 0.01 … 1.5 | Lower = deterministic. Higher = creative. |
 | `completion_max_tokens` | number | `256` | 64 … 8192 | Max tokens per response. Higher = longer, slower. |
-| `ui_theme_preset` | string | `''` |  | Optional UI theme preset (applied on load). Leave blank for default. |
+| `ui_theme_preset` | string | `''` |  | Theme for a browser in which none has been picked yet. A theme picked in the UI wins. |
 | `wizard_complete` | boolean | `False` |  | Web setup wizard completion flag (set by UI). |
 
 ## Model & sampling
@@ -68,7 +68,7 @@ Settings UI and `GET /settings/schema` read. Edit settings in the Settings panel
 | `enable_cot` | boolean | `True` |  | Chain-of-thought reasoning. |
 | `deliberation_enabled` | boolean | `False` |  | Multi-aspect debate prompt: all six aspects weigh in before answering. Off by default — small models render the six scaffold lines as ~6 stitched answers. Leave off for normal single-voice chat. |
 | `deliberation_mode` | string | `'auto'` |  | Multi-aspect deliberation: solo=one voice, auto=detect complexity, debate=2, council=3, tribunal=all 6. |
-| `enable_self_reflection` | boolean | `False` |  | Post-response self-reflection. |
+| `enable_self_reflection` | boolean | `False` |  | Check longer answers once for factual errors and add a labelled second look. Off by default: it is sometimes wrong itself. |
 | `direct_feedback_enabled` | boolean | `False` |  | Opt-in blunt collaboration: honest critique of work (not personal attacks). Non-clinical — no psychiatric labels. See ETHICAL_AI_PRINCIPLES §11. |
 | `pin_psychology_framework_excerpt` | boolean | `True` |  | Echo/Lilith: inject short non-clinical interaction-framework reminder (observation not diagnosis). |
 | `custom_system_prefix` | string | — |  | Custom system addition (e.g. Always respond in bullet points). |
@@ -77,7 +77,6 @@ Settings UI and `GET /settings/schema` read. Edit settings in the Settings panel
 | `completion_gate_enabled` | boolean | `False` |  | Deterministic quality gate: retry or structured failure when output does not meet minimum standards. |
 | `deterministic_tool_routes_enabled` | boolean | `False` |  | Deterministic tool routing: reduce visible tools and constrain tool choice to task type. |
 | `engineering_pipeline_default_mode` | string | `'chat'` |  | Default when POST /agent omits engineering_pipeline_mode. execute = full pipeline (slow). |
-| `engineering_pipeline_max_clarify_rounds` | number | `3` | 1 … 10 | Reserved: max clarifier rounds per turn (protocol uses clarification_reply on follow-up requests). |
 | `engineering_pipeline_validator_max_retries` | number | `1` | 0 … 2 | When execute-mode validator suggests retry, bounded re-runs of execute_plan. |
 | `in_loop_plan_governance_enabled` | boolean | `True` |  | Long-goal in-loop planner uses execute_plan(step_governance=True) like /execute_plan. Set false for legacy behavior. |
 | `in_loop_plan_default_max_retries` | number | `1` | 0 … 3 | Per-step governance retries for in-loop plans (same cap as /plans execute body). |

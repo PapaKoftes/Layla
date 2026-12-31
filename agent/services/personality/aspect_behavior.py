@@ -242,32 +242,36 @@ def build_behavior_block(aspect: dict) -> str:
 # Aspect tool preferences
 # ---------------------------------------------------------------------------
 
-ASPECT_TOOL_PREFERENCES: dict[str, dict[str, list[str]]] = {
-    "cassandra": {
-        "boost": ["read_file", "grep_code", "run_python", "git_diff", "understand_file"],
-        "suppress": ["fetch_url"],
-    },
-    "echo": {
-        "boost": ["search_memories", "save_learning"],
-        "suppress": ["run_shell"],
-    },
-    "nyx": {
-        "boost": ["grep_code", "read_file", "understand_file", "git_log"],
-        "suppress": [],
-    },
-    "eris": {
-        "boost": ["web_search", "fetch_url", "brainstorm"],
-        "suppress": [],
-    },
-    "morrigan": {
-        "boost": ["create_plan", "execute_plan", "list_dir"],
-        "suppress": [],
-    },
-    "lilith": {
-        "boost": ["search_memories"],
-        "suppress": ["run_shell", "run_python", "write_file"],
-    },
-}
+class _ToolPreferences:
+    """{aspect_id: {"boost": [...], "suppress": [...]}} read live from personalities/<id>.json "tools"."""
+
+    def get(self, aspect_id: str, default=None):
+        from services.personality.aspect_data import aspect_value
+
+        t = aspect_value(aspect_id, "tools", default=None)
+        if not isinstance(t, dict):
+            return default
+        return {"boost": list(t.get("boost") or []), "suppress": list(t.get("suppress") or [])}
+
+    def keys(self):
+        from services.personality.aspect_data import builtin_aspect_ids
+
+        return [a for a in builtin_aspect_ids() if self.get(a) is not None]
+
+    def items(self):
+        return [(a, self.get(a)) for a in self.keys()]
+
+    def __contains__(self, aspect_id: object) -> bool:
+        return self.get(str(aspect_id)) is not None
+
+    def __getitem__(self, aspect_id: str):
+        v = self.get(aspect_id)
+        if v is None:
+            raise KeyError(aspect_id)
+        return v
+
+
+ASPECT_TOOL_PREFERENCES = _ToolPreferences()
 
 
 def get_tool_preferences(aspect_id: str) -> dict:

@@ -52,7 +52,7 @@ def _handle_write_file(intent: str, goal: str, ctx: DispatchContext) -> Dispatch
     path = str(_d.get("path") or "").strip()
     content = _d.get("content")
     if not path or content is None:
-        gp, gc = al._extract_file_and_content(goal)
+        gp, gc = al._extract_file_and_content(_operator_text(ctx, goal))
         path = path or gp
         if content is None:
             content = gc
@@ -63,6 +63,12 @@ def _handle_write_file(intent: str, goal: str, ctx: DispatchContext) -> Dispatch
         content = ""
 
     lab_root = state.get("research_lab_root") or ""
+    if not lab_root:
+        # a path taken from the goal text skipped the decision-time anchoring; same single owner
+        from services.tools.path_anchor import anchor_relative_paths
+
+        path = (anchor_relative_paths({"tool": "write_file", "args": {"path": path}}, workspace)
+                or {"args": {"path": path}})["args"]["path"]
     if lab_root and workspace and not Path(path).is_absolute():
         path = str(Path(workspace) / path)
 
@@ -250,11 +256,29 @@ def _arg_or_goal_path(ctx, goal: str, key: str = "path") -> str:
     return ""
 
 
+def _operator_text(ctx: DispatchContext, goal: str) -> str:
+    """The text a goal-string FALLBACK may mine for a path/command/body: the operator's own message.
+
+    After the first step decision_loop rebuilds `goal` as message + "[Tool results so far]:\\n…", and
+    _extract_path takes any token containing ":" — live it handed list_dir the path "far]:" (from "so far]:"),
+    so the listing failed and the reply reported a nonexistent path. Never mine our own scaffolding.
+    """
+    try:
+        orig = (ctx.state.get("original_goal") or "").strip()
+    except Exception:
+        orig = ""
+    # ...nor the "[Active workspace: C:\\...]" line in front of it: live, apply_patch took "workspace:" from it
+    # as the file to patch.
+    from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+    return strip_enrichment_prefix(orig or goal) or orig or goal
+
+
 def _handle_read_file(intent: str, goal: str, ctx: DispatchContext) -> DispatchResult:
     al, _, TOOLS = _imports()
     state = ctx.state
 
-    path = _arg_or_goal_path(ctx, goal) or al._extract_path(goal)
+    path = _arg_or_goal_path(ctx, goal) or al._extract_path(_operator_text(ctx, goal))
     if not path:
         state["status"] = "parse_failed"
         return DispatchResult(handled=True, flow="break", goal=goal)
@@ -278,7 +302,7 @@ def _handle_read_file(intent: str, goal: str, ctx: DispatchContext) -> DispatchR
 def _handle_list_dir(intent: str, goal: str, ctx: DispatchContext) -> DispatchResult:
     al, _, TOOLS = _imports()
 
-    path = _arg_or_goal_path(ctx, goal) or al._extract_path(goal) or ctx.workspace
+    path = _arg_or_goal_path(ctx, goal) or al._extract_path(_operator_text(ctx, goal)) or ctx.workspace
     return _base_tool_handler(
         ctx, "list_dir", TOOLS["list_dir"]["fn"],
         args={"path": path},
@@ -296,12 +320,18 @@ def _handle_simple_git(intent: str, goal: str, ctx: DispatchContext) -> Dispatch
     state, workspace, decision = ctx.state, ctx.workspace, ctx.decision
 
     state["tool_calls"] += 1
-    git_args = {"repo": workspace}
+    # The model's own args (a sub-folder repo, git_log's n): live sweep 2026-12-15, "What branches does the repo
+    # folder have?" ran in the workspace root - every call failed "not a git repository" - because these were
+    # thrown away for {"repo": workspace}. The workspace stays the default.
+    _model_args = (decision or {}).get("args") if isinstance((decision or {}).get("args"), dict) else {}
+    git_args = {**_model_args}
+    if not str(git_args.get("repo") or "").strip():
+        git_args["repo"] = workspace
     if intent == "git_log":
-        git_args["n"] = 10
+        git_args.setdefault("n", 10)
     result = invoke_tool(intent, TOOLS[intent]["fn"], git_args)
     al._register_exact_tool_call(state, intent, decision)
-    rs.log_execution(intent, {"repo": workspace})
+    rs.log_execution(intent, {"repo": git_args["repo"]})
     record_step(state, {"action": intent, "result": al._maybe_validate_tool_output(intent, result)})
     state["last_tool_used"] = intent
     al._run_verification_after_tool(state, intent, result, workspace)
@@ -319,7 +349,7 @@ def _handle_grep_code(intent: str, goal: str, ctx: DispatchContext) -> DispatchR
     parts = goal.split()
     pattern = parts[-1] if parts else ""
     grep_path = ctx.workspace
-    maybe_path = _arg_or_goal_path(ctx, goal) or al._extract_path(goal)
+    maybe_path = _arg_or_goal_path(ctx, goal) or al._extract_path(_operator_text(ctx, goal))
     if maybe_path and Path(maybe_path).suffix:
         probe = al._maybe_preprobe_file(ctx.state, maybe_path)
         al._apply_probe_guidance(ctx.state, "grep_code", maybe_path, probe)
@@ -340,12 +370,18 @@ def _handle_grep_code(intent: str, goal: str, ctx: DispatchContext) -> DispatchR
 def _handle_glob_files(intent: str, goal: str, ctx: DispatchContext) -> DispatchResult:
     _, _, TOOLS = _imports()
 
-    parts = goal.split()
-    pattern = parts[-1] if parts else "*"
+    # The model's pattern and root first. Live: "Find all .py files under proj." became pattern "proj." (the
+    # last word of the request) and matched nothing, twice; the model had asked for the right thing.
+    margs = (ctx.decision or {}).get("args") if isinstance((ctx.decision or {}).get("args"), dict) else {}
+    pattern = str(margs.get("pattern") or "").strip()
+    if not pattern:
+        parts = goal.split()
+        pattern = parts[-1] if parts else "*"
+    root = str(margs.get("root") or "").strip() or ctx.workspace
     return _base_tool_handler(
         ctx, "glob_files", TOOLS["glob_files"]["fn"],
-        args={"pattern": pattern, "root": ctx.workspace},
-        log_args={"pattern": pattern, "root": ctx.workspace},
+        args={"pattern": pattern, "root": root},
+        log_args={"pattern": pattern, "root": root},
         verify=False,
     )
 
@@ -475,8 +511,10 @@ def _handle_apply_patch(intent: str, goal: str, ctx: DispatchContext) -> Dispatc
     if state.get("research_lab_root"):
         return _lab_blocked("apply_patch", state)
 
-    path = _arg_or_goal_path(ctx, goal) or al._extract_path(goal)
-    patch_body = _extract_patch_text(goal)
+    path = (_arg_or_goal_path(ctx, goal, "original_path") or _arg_or_goal_path(ctx, goal)
+            or al._extract_path(_operator_text(ctx, goal)))
+    _margs = (decision or {}).get("args") if isinstance((decision or {}).get("args"), dict) else {}
+    patch_body = str(_margs.get("patch_text") or "").strip() or _extract_patch_text(_operator_text(ctx, goal))
 
     if path:
         probe = al._maybe_preprobe_file(state, path)
@@ -653,7 +691,7 @@ def _handle_shell(intent: str, goal: str, ctx: DispatchContext) -> DispatchResul
         except Exception:
             argv = None
     if not argv:
-        argv = al._extract_shell_argv(goal)
+        argv = al._extract_shell_argv(_operator_text(ctx, goal))
     if not argv:
         state["status"] = "parse_failed"
         return DispatchResult(handled=True, flow="break", goal=goal)
@@ -778,67 +816,9 @@ _RUN_CLASS_INTENTS = frozenset({
 })
 
 
-def invoke_tool(intent: str, fn, args: dict) -> dict:
-    """Call a registry tool with MODEL-SUPPLIED args. Never raises on a bad argument name.
-
-    THIS IS WHY THE AGENT HAD NEVER COMPLETED A TOOL-USING RUN. The call site was
-    `TOOLS[intent]["fn"](**args)` — the model's arguments splatted straight into the function with no
-    validation. A 3B invents plausible-but-wrong parameter names constantly, and every one of them
-    raised TypeError:
-
-        search_memories() got an unexpected keyword argument 'max_results'   (the real param is `n`)
-
-    Because `record_step(state, ...)` runs AFTER the call, the exception meant the step was never
-    recorded at all. Measured on the live DB: 104 completed runs over 16 days, ZERO with any tool
-    step — not because tools were never chosen, but because choosing one with a single wrong argument
-    name destroyed the turn before it could be logged. The caught exception then surfaced upstream as
-    a plain reply, so the failure looked like "the model prefers to reason" instead of a crash.
-
-    Model output is untrusted input. It is bound to the real signature here:
-      * unknown kwargs are DROPPED (a near-miss like `max_results` should not lose the whole turn);
-      * genuinely missing REQUIRED args return a structured error naming the accepted parameters, so
-        the model can retry correctly rather than being told only that something failed;
-      * a tool taking **kwargs is passed through untouched.
-
-    Introspection is only possible because BL-381 restored `functools.wraps` on the registry
-    decorator — before that every signature was erased and this fix could not have been written.
-    """
-    import inspect
-
-    try:
-        sig = inspect.signature(fn)
-    except (TypeError, ValueError):
-        return fn(**args) if args else fn()
-
-    params = sig.parameters
-    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
-        return fn(**args) if args else fn()
-
-    accepted = [n for n, p in params.items()
-                if p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)]
-    known = {k: v for k, v in (args or {}).items() if k in params}
-    dropped = sorted(set(args or {}) - set(known))
-
-    missing = [n for n, p in params.items()
-               if p.default is inspect.Parameter.empty
-               and p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
-               and n not in known]
-    if missing:
-        return {
-            "ok": False,
-            "error": f"missing required argument(s) for {intent}: {', '.join(missing)}",
-            "accepted_args": accepted,
-            "ignored_args": dropped,
-        }
-
-    try:
-        out = fn(**known) if known else fn()
-    except TypeError as e:
-        # Signature-shaped failure that binding did not catch — report, do not crash the run.
-        return {"ok": False, "error": f"{intent} rejected its arguments: {e}", "accepted_args": accepted}
-    if dropped and isinstance(out, dict):
-        out.setdefault("ignored_args", dropped)
-    return out
+# invoke_tool (model args bound to the real signature) lives in services/tools/tool_args.py - one owner for
+# every dispatch path (this module, tool_dispatch_base, core.executor). Re-exported here for callers/tests.
+from services.tools.tool_args import invoke_tool  # noqa: E402,F401
 
 
 def _handle_extended_tools(intent: str, goal: str, ctx: DispatchContext) -> DispatchResult:
@@ -866,7 +846,9 @@ def _handle_git_commit(intent: str, goal: str, ctx: DispatchContext) -> Dispatch
     al, rs, TOOLS = _imports()
     state, workspace, decision = ctx.state, ctx.workspace, ctx.decision
 
-    args = (decision.get("args") or {}) if decision else {}
+    args = dict((decision.get("args") or {}) if decision else {})
+    if workspace and not args.get("repo"):
+        args["repo"] = workspace  # as every other git tool: the request's workspace is the repository
     if not _is_approval_bypassed(ctx, "git_commit") and (not ctx.allow_write or (not rs.is_tool_allowed("git_commit") and not al._has_any_grant("git_commit", args))):
         return _approval_break("git_commit", args, ctx)
 
@@ -935,7 +917,7 @@ def _handle_understand_file(intent: str, goal: str, ctx: DispatchContext) -> Dis
 
     path = (decision.get("args") or {}).get("path") if decision else None
     if not path:
-        path = al._extract_path(goal)
+        path = al._extract_path(_operator_text(ctx, goal))
     if not path:
         state["status"] = "parse_failed"
         return DispatchResult(handled=True, flow="break", goal=goal)
@@ -1000,7 +982,7 @@ def _handle_generic(intent: str, goal: str, ctx: DispatchContext) -> DispatchRes
     if "repo" not in args and intent.startswith("git_"):
         args["repo"] = workspace
     if ("path" not in args or not args.get("path")) and intent in ("parse_gcode", "stl_mesh_info", "tail_file"):
-        path = al._extract_path(goal)
+        path = al._extract_path(_operator_text(ctx, goal))
         if path:
             args["path"] = path
     if "root" not in args and intent in ("search_replace", "rename_symbol", "search_codebase"):
@@ -1090,7 +1072,19 @@ def dispatch_tool_intent(intent: str, goal: str, ctx: DispatchContext) -> Dispat
 
     Returns ``DispatchResult(handled=False)`` if the intent is not a tool
     (e.g. ``"reason"``, ``"finish"``).
+
+    Marks the thread as agent-loop tool use while it runs. Reliability learning reads only attributed
+    rows, and the marker used to be set solely by core.executor.run_tool — which only the MCP server
+    calls — so every one of the agent's own tool calls was recorded unattributed (live DB: 114 of 114
+    rows context='') and tool-reliability policy and planner preferences never had data.
     """
+    from services.observability._legacy_observability import TOOL_SOURCE_AGENT, tool_invocation_source
+
+    with tool_invocation_source(TOOL_SOURCE_AGENT):
+        return _dispatch_tool_intent(intent, goal, ctx)
+
+
+def _dispatch_tool_intent(intent: str, goal: str, ctx: DispatchContext) -> DispatchResult:
     handler = _HANDLER_MAP.get(intent)
     if handler is not None:
         return handler(intent, goal, ctx)

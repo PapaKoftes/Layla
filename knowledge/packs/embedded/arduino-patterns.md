@@ -1,7 +1,7 @@
 ---
 priority: support
 domain: embedded
-aspect: morrigan
+aspect: brigid
 summary: Non-blocking millis() code, debouncing, state machines, serial debug, memory limits, String/watchdog footguns.
 ---
 

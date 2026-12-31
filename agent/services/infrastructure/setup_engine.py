@@ -115,7 +115,6 @@ DEFAULTS: dict = {
     "safe_mode": True,
     "uncensored": True,
     "nsfw_allowed": True,
-    "knowledge_unrestricted": True,
     # Operator decision (v1-scope-decisions 2026-08-01): the content policy is a FORCED first-run
     # choice, never a silent default. This flag is False until the user has explicitly chosen; the
     # first-run flow (CLI + Web wizard) must present the choice and call apply_content_policy_choice,
@@ -169,7 +168,6 @@ def apply_content_policy_choice(cfg: dict, allow_uncensored: bool) -> dict:
     allow = bool(allow_uncensored)
     cfg["uncensored"] = allow
     cfg["nsfw_allowed"] = allow
-    cfg["knowledge_unrestricted"] = allow
     cfg["content_policy_chosen"] = True
     return cfg
 
@@ -246,7 +244,4 @@ def load_existing() -> dict:
         pass
     return {}
 
-
-def save_config(cfg: dict) -> None:
-    _rs.atomic_write_config(cfg)
 

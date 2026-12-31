@@ -51,11 +51,13 @@ TOOLS = {
         "dangerous": False, "require_approval": False, "risk_level": "low",
         "category": "planning",
         "description": "Read upcoming calendar events from the configured calendar source.",
+        "requires": "icalendar",
     },
     "calendar_add_event": {
         "dangerous": True, "require_approval": True, "risk_level": "medium",
         "category": "planning",
         "description": "Add a new event to the calendar with title, time, duration, and description.",
+        "requires": "icalendar",
     },
     "screenshot_desktop": {
         # Captures the whole screen (other apps, notifications, credentials). In
@@ -69,11 +71,13 @@ TOOLS = {
         "dangerous": True, "require_approval": True, "risk_level": "high",
         "category": "system",
         "description": "Click at specified screen coordinates or on a UI element by accessibility label.",
+        "requires": "pyautogui",
     },
     "type_text": {
         "dangerous": True, "require_approval": True, "risk_level": "high",
         "category": "system",
         "description": "Type text via keyboard simulation into the currently focused application.",
+        "requires": "pyautogui",
     },
     "fabrication_assist_run": {
         "dangerous": True, "require_approval": True, "risk_level": "medium",

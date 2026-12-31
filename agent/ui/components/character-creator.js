@@ -28,6 +28,15 @@ let _charLabOpen = false;
 let _dirty = {};
 
 // ── API helper ──────────────────────────────────────────────────────────────
+
+// Every aspect the backend returned (personalities/*.json), the classic six first in their usual order,
+// then any added aspect, so a new one shows in the Lab without a frontend edit.
+function _aspectOrder() {
+  const seed = ['morrigan', 'nyx', 'echo', 'eris', 'cassandra', 'lilith'];
+  const ids = Object.keys(_profiles || {}).filter(k => _profiles[k] && _profiles[k].ok !== false);
+  return seed.filter(k => ids.indexOf(k) >= 0).concat(ids.filter(k => seed.indexOf(k) < 0));
+}
+
 function _api(path, opts) {
   const _ft = (typeof window.fetchWithTimeout === 'function') ? window.fetchWithTimeout : fetch;
   return _ft('/character' + path, opts).then(function (r) { return r.json(); }).catch(function (e) {
@@ -300,7 +309,7 @@ export function renderCharacterLab() {
 
   // Aspect selector strip
   html += '<div class="charlab-aspect-strip" role="tablist" aria-label="Aspect selector">';
-  const aspectOrder = ['morrigan', 'nyx', 'echo', 'eris', 'cassandra', 'lilith'];
+  const aspectOrder = _aspectOrder();
   aspectOrder.forEach(function (aid) {
     const p = _profiles[aid] || {};
     const isActive = (aid === _selectedAspect);
@@ -373,10 +382,10 @@ export function renderWizardCharacterStep(containerId) {
     let html = '<div class="charlab-wizard">';
     html += '<div class="charlab-wizard-title">Choose Your Primary Aspect</div>';
     html += '<div class="charlab-wizard-desc">Each aspect shapes how Layla thinks, speaks, and solves problems. '
-      + 'Pick the one that fits your style — you can customize all six later in the Character Lab.</div>';
+      + 'Pick the one that fits your style — you can customize every aspect later in the Character Lab.</div>';
     html += '<div class="charlab-wizard-grid">';
 
-    const aspectOrder = ['morrigan', 'nyx', 'echo', 'eris', 'cassandra', 'lilith'];
+    const aspectOrder = _aspectOrder();
     aspectOrder.forEach(function (aid) {
       const p = _profiles[aid] || {};
       const color = p.color_primary || '#888';

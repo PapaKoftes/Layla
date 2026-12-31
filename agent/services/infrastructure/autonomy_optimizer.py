@@ -70,9 +70,10 @@ def propose_step_recovery(
 
 
 def last_failed_tool_from_agent_response(resp: dict[str, Any]) -> str:
-    st = resp.get("state") if isinstance(resp.get("state"), dict) else {}
-    raw_steps = st.get("steps") or []
-    if not isinstance(raw_steps, list):
+    from services.planning.plan_step_governance import agent_run_steps
+
+    raw_steps = agent_run_steps(resp)
+    if not raw_steps:
         return ""
     for entry in reversed(raw_steps):
         if not isinstance(entry, dict):

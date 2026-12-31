@@ -50,3 +50,17 @@ def test_gloss_is_empty_string_for_unknown_tool():
     s = tool_names_for_decision({"reason", "this_tool_does_not_exist_zzz"}, "hi")
     assert "this_tool_does_not_exist_zzz" in s
     assert "()" not in s  # never an empty gloss
+
+
+def test_offered_tools_show_their_argument_names():
+    """Without argument names the model guessed them: live on Qwen4 detect_objects got "image_path", then "image",
+    then the turn gave up. Required names are bare, optional ones carry "?"; no bracket or comma inside a gloss."""
+    from services.prompts.prompt_builder import tool_names_for_decision
+
+    s = tool_names_for_decision({"reason", "detect_objects", "create_mermaid", "write_file"}, "detect objects")
+    glosses = dict(re.findall(r"(\w+) \(([^()]+)\)", s))
+    assert "args: path confidence? model?" in glosses.get("detect_objects", ""), s
+    assert "args: path content" in glosses.get("create_mermaid", ""), s
+    assert "args: path content" in glosses.get("write_file", ""), s
+    for g in glosses.values():
+        assert "," not in g

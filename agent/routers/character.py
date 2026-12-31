@@ -176,24 +176,50 @@ def voice_params_metadata():
 def all_earnable_titles():
     """All earnable titles across all aspects (with unlock conditions)."""
     from services.personality.character_creator import EARNABLE_TITLES
-    return EARNABLE_TITLES
+    return dict(EARNABLE_TITLES.items())
 
 
 # ── Custom aspects (BL-092 — create your own) ────────────────────────────────
 
 @router.get("/custom-aspects")
 def list_custom():
-    """List user-created custom aspects, plus the built-in ids they can inherit from."""
+    """List user-created custom aspects (``enabled`` is false for one switched off), plus the built-in ids they can inherit from."""
+    import orchestrator
+    from services.personality.aspect_knowledge import status
     from services.personality.character_creator import ALL_ASPECTS
     from services.personality.custom_aspects import list_custom_aspects
-    return {"ok": True, "custom": list_custom_aspects(), "base_aspects": list(ALL_ASPECTS)}
+    off = orchestrator.disabled_aspects()
+    return {"ok": True, "custom": [{**c, "knowledge": status(c["id"]), "enabled": c["id"] not in off} for c in list_custom_aspects()],
+            "base_aspects": list(ALL_ASPECTS)}
 
 
 @router.post("/custom-aspects")
 def create_custom(body: dict):
-    """Create/update a custom aspect (id, name, symbol/sigil, base_aspect, prompt_hint, …)."""
-    from services.personality.custom_aspects import save_custom_aspect
-    return save_custom_aspect(body or {})
+    """Create/update a custom aspect (id, name, symbol/sigil, base_aspect, prompt_hint, fields, …).
+
+    With ``fields`` she gets a researched knowledge base, built in the background; GET shows its progress."""
+    from services.personality import aspect_knowledge
+    from services.personality.custom_aspects import get_custom_aspect, save_custom_aspect
+    before = (get_custom_aspect(str((body or {}).get("id") or "")) or {}).get("fields")
+    out = save_custom_aspect(body or {})
+    rec = out.get("aspect") or {}
+    if out.get("ok") and rec.get("fields") and rec["fields"] != before:
+        aspect_knowledge.start(rec["id"], rec["name"], rec["fields"])
+    return out
+
+
+@router.post("/custom-aspects/{aspect_id}/knowledge")
+def rebuild_custom_knowledge(aspect_id: str):
+    """Research the aspect's fields again and replace her generated knowledge base."""
+    from services.personality import aspect_knowledge
+    from services.personality.custom_aspects import get_custom_aspect
+    rec = get_custom_aspect(aspect_id)
+    if not rec:
+        return JSONResponse({"ok": False, "error": "no such custom aspect"}, status_code=404)
+    if not rec.get("fields"):
+        return JSONResponse({"ok": False, "error": "this aspect has no fields to research"}, status_code=400)
+    aspect_knowledge.start(rec["id"], rec["name"], rec["fields"])
+    return {"ok": True, "knowledge": aspect_knowledge.status(rec["id"])}
 
 
 @router.delete("/custom-aspects/{aspect_id}")

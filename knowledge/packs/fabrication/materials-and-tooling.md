@@ -1,7 +1,7 @@
 ---
 priority: support
 domain: fabrication
-aspect: morrigan
+aspect: brigid
 summary: Router bit geometries, coatings, when to use each, material notes, wear signs, collet care.
 ---
 

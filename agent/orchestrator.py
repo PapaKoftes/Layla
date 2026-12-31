@@ -117,7 +117,23 @@ def _build_style_card(a: dict) -> str:
     return "\n".join(parts)
 
 
+def disabled_aspects() -> set[str]:
+    """Ids the operator switched off (config ``aspects_disabled``)."""
+    import runtime_safety
+
+    off = runtime_safety.load_config().get("aspects_disabled")
+    return {str(a).strip().lower() for a in off} if isinstance(off, list) else set()
+
+
 def _load_aspects() -> list[dict]:
+    """The aspects that are switched on. Every consumer reads this, so one switched off is gone everywhere at once."""
+    everyone, off = load_every_aspect(), disabled_aspects()
+    if not off:
+        return everyone
+    return [a for a in everyone if str(a.get("id") or "").lower() not in off] or everyone
+
+
+def load_every_aspect() -> list[dict]:
     global _ASPECTS_CACHE, _ASPECTS_CACHE_TS
     now = time.monotonic()
     if _ASPECTS_CACHE is not None and (now - _ASPECTS_CACHE_TS) < _ASPECTS_TTL:
@@ -237,6 +253,14 @@ def _overlay_custom_aspect(base: dict, cust: dict, aspect_id: str) -> dict:
     if not str(a.get("name") or "").strip() or a.get("name") == base.get("name"):
         if not str(cust.get("name") or "").strip():
             a["name"] = aid.replace("_", " ").title()
+    # Her own fields make her an expert in them. Without any she takes no part in routing: with a copy of the
+    # parent's lane the two tied on every question and neither was picked.
+    a.pop("lane", None)
+    fields = [str(f) for f in (cust.get("fields") or [])]
+    if fields:
+        words = [w for f in fields for w in f.lower().split() if len(w) > 4]
+        a["lane"] = {"fields": fields, "signals": list(dict.fromkeys([*(f.lower() for f in fields), *words])),
+                     "evidence": "Say which of the reference docs supports a claim."}
     hint = str(cust.get("prompt_hint") or "").strip()
     if hint:
         base_add = (a.get("systemPromptAddition") or "").rstrip()
@@ -293,7 +317,7 @@ def _resolve_custom_aspect(aspect_id: str, aspects: list[dict]) -> dict | None:
     Returns None when `aspect_id` is not a custom aspect (so the caller falls through to the miss path).
     """
     aid = str(aspect_id or "").strip().lower()
-    if not aid:
+    if not aid or aid in disabled_aspects():
         return None
     # Never let a custom row shadow a built-in of the same id.
     if any(str(a.get("id") or "").strip().lower() == aid and not a.get("custom") for a in aspects):
@@ -364,8 +388,10 @@ def select_aspect(message: str, force_aspect: str = "") -> dict:
 
     Selection order:
     1. force_aspect (explicit override from CLI/TUI/API)
-    2. Keyword/name trigger scoring (fast, always runs)
-    3. Embedding cosine similarity (optional; used as tiebreaker when keyword score == 0)
+    2. Affective turns go to Echo; then the aspect addressed by name; then the owner of the field
+       (services/personality/lanes.py)
+    3. Keyword/name trigger scoring
+    4. Embedding cosine similarity (optional; used as tiebreaker when keyword score == 0)
 
     Lilith can respond in NSFW register when message contains an nsfw_triggers keyword.
     """
@@ -414,6 +440,29 @@ def select_aspect(message: str, force_aspect: str = "") -> dict:
     except Exception:
         pass
 
+    # 1c. LANE OWNER. A request that clearly belongs to one field goes to the aspect who owns that field
+    # (personalities/*.json "lane"; services/personality/lanes.py is the one owner of the rule). Before this,
+    # trigger words decided, so "feeds for a 6 mm end mill" went to whoever said "mill" or to Morrigan by default.
+    try:
+        import runtime_safety as _rs
+
+        _lane_cfg = _rs.load_config() or {}
+        if _lane_cfg.get("aspect_lanes_enabled", True):
+            from services.personality.lanes import addressed as _addressed
+            from services.personality.lanes import field_owner as _lane_owner
+            from services.prompts.prompt_optimizer import strip_enrichment_prefix as _own_words
+
+            _said = _own_words(message)  # not the workspace note in front of it
+
+            # Spoken to by name wins; if it isn't her field, the out-of-lane contract handles it.
+            _own = _addressed(_said, aspects) or _lane_owner(_said, aspects, _lane_cfg, sole_claim=True)
+            if _own is not None:
+                d = dict(_own)
+                d["_lane_owner"] = True
+                return _maybe_add_nsfw_mode(d, msg_lower)
+    except Exception:
+        pass
+
     # 2. Keyword/name trigger scoring. WORD-BOUNDARY match, not substring — "core" no longer fires
     #    inside "hardcore", "should i" only matches the whole phrase.
     import re as _re
@@ -446,7 +495,10 @@ def select_aspect(message: str, force_aspect: str = "") -> dict:
             q_vec = embed(message)
             best_id = None
             best_sim = _EMBED_COSINE_THRESHOLD
+            present = {a.get("id") for a in aspects}
             for aid, a_vec in embs.items():
+                if aid not in present:  # switched off since the vectors were cached
+                    continue
                 sim = _cosine_sim(q_vec, a_vec)
                 if sim > best_sim:
                     best_sim = sim
@@ -557,17 +609,30 @@ def should_deliberate(message: str, aspect: dict | None = None) -> bool:
     return False
 
 
-# Structured deliberation: each aspect has a fixed cognitive role. Conclusion is always Morrigan.
-_DELIBERATION_ROLES = [
-    ("morrigan", "feasibility"),
-    ("nyx", "knowledge depth"),
-    ("echo", "alignment with user workflow"),
-    ("eris", "creative alternative"),
-    ("cassandra", "immediate reaction / what it sees"),
-    ("lilith", "boundary / risk check"),
-]
-_DELIBERATION_ROSTER = [aid for aid, _ in _DELIBERATION_ROLES]  # backward compat
+# Structured deliberation: every loaded aspect speaks one line (cue from its "deliberation_cue"), then the
+# active aspect concludes. The roster, cues and name map used to be hardcoded for six aspects, so an added
+# aspect never spoke and her trace line was dropped as unattributable.
 _DELIBERATION_CONCLUSION_ASPECT = "morrigan"
+
+
+def _deliberation_roster() -> list[str]:
+    return [a["id"] for a in _load_aspects() if a.get("id") and not a.get("custom")]
+
+
+def _aspect_name_to_id() -> dict[str, str]:
+    """Display NAME or id (as in a "[⚔ MORRIGAN] …" trace line), lower-cased -> aspect id."""
+    out: dict[str, str] = {}
+    for a in _load_aspects():
+        aid = str(a.get("id") or "").strip()
+        if aid:
+            out[aid.lower()] = aid
+            out[str(a.get("name") or aid).strip().lower()] = aid
+    return out
+
+
+def _pov_label_re() -> re.Pattern:
+    names = sorted({re.escape(n) for n in _aspect_name_to_id() if n}, key=len, reverse=True) or ["morrigan"]
+    return re.compile(r"\[[^\]]*\b(?:" + "|".join(names) + r")\b[^\]]*\]", re.IGNORECASE)
 
 
 def _short_role(role_or_voice: str, max_words: int = 5) -> str:
@@ -598,17 +663,7 @@ def build_deliberation_prompt(
     context = context or ""
     aspects = _load_aspects()
     aspect_map = {a["id"]: a for a in aspects}
-    roster = aspects_override or [aid for aid, _ in _DELIBERATION_ROLES]
-
-    # Per-aspect voice cues for deliberation (short, in-character register hints)
-    _DELIB_VOICE_CUES = {
-        "morrigan":  ("⚔", "blunt, one-line diagnosis. What's the actual problem and how to fix it."),
-        "nyx":       ("✦", "layered, precise. The deeper pattern or missing context."),
-        "echo":      ("◎", "reflective. Pattern matching to what was said before or what's being avoided."),
-        "eris":      ("⚡", "fast, sideways. The unconventional angle or the frame-break."),
-        "cassandra": ("⌖", "reactive, immediate. What you see right now before filtering it."),
-        "lilith":    ("⊛", "slow, honest. The actual constraint or ethical weight. No hedging."),
-    }
+    roster = aspects_override or _deliberation_roster()
 
     deliberation_lines = []
 
@@ -623,7 +678,9 @@ def build_deliberation_prompt(
         if not a:
             continue
         name = a.get("name", aid).upper()
-        symbol, cue = _DELIB_VOICE_CUES.get(aid, ("·", a.get("role", "")[:40]))
+        _dc = a.get("deliberation_cue") if isinstance(a.get("deliberation_cue"), dict) else {}
+        symbol = str(_dc.get("sigil") or "·")
+        cue = str(_dc.get("cue") or a.get("role", "")[:40])
         # Layla v3: relationship flavor (light-novel character web). If the aspect has a relationship
         # note about the concluding aspect, include it as subtext for the line's register.
         try:
@@ -662,11 +719,6 @@ def build_deliberation_prompt(
     return prompt
 
 
-# Map an aspect display NAME (as it appears in a "[⚔ MORRIGAN] …" trace line) to its id.
-_ASPECT_NAME_TO_ID = {
-    "morrigan": "morrigan", "nyx": "nyx", "echo": "echo",
-    "eris": "eris", "cassandra": "cassandra", "lilith": "lilith",
-}
 
 
 def split_deliberation_output(
@@ -685,9 +737,8 @@ def split_deliberation_output(
         return "", {}
     # Everything from the CONCLUSION marker onward is the answer.
     m = re.search(r"\[\s*CONCLUSION\b[^\]]*\]\s*:?\s*", text, re.IGNORECASE)
-    if not m and concluder_name and re.search(
-        r"\[[^\]]*\b(?:MORRIGAN|NYX|ECHO|ERIS|CASSANDRA|LILITH)\b[^\]]*\]", text, re.IGNORECASE
-    ):
+    _pov_re = _pov_label_re()
+    if not m and concluder_name and _pov_re.search(text):
         # Fallback: a bare "<Concluder>:" line as the conclusion boundary — but ONLY when the text
         # actually carries POV scaffold (a bracketed aspect label) before it. Without scaffold a bare
         # "<Name>:" is ordinary answer content, not a conclusion (most acutely the active aspect Echo
@@ -704,7 +755,7 @@ def split_deliberation_output(
         # its standby. A plain marker-less answer (0–1 aspect labels) is returned as-is.
         # >=1 (not >=2): even a SINGLE seeded "[⚔ NAME] (cue): …" POV line with no conclusion is a
         # leaked scaffold, not an answer (a genuine reply never opens with an aspect bracket).
-        _pov_labels = re.findall(r"\[[^\]]*\b(?:MORRIGAN|NYX|ECHO|ERIS|CASSANDRA|LILITH)\b[^\]]*\]", text, re.IGNORECASE)
+        _pov_labels = _pov_re.findall(text)
         if len(_pov_labels) >= 1:
             return "", _parse_deliberation_trace(text)
         return text, {}
@@ -717,7 +768,7 @@ def split_deliberation_output(
     # seeded "[⚔ NAME] (cue): …" POV lines AFTER it. Those are trace, not answer — cut the reply at the
     # first such label and fold them into the POV block (thinking panel), so they never stitch into
     # the visible bubble ("… O(1) lookups. (blunt): fast fix (layered): …").
-    _trailing = re.search(r"\[[^\]]*\b(?:MORRIGAN|NYX|ECHO|ERIS|CASSANDRA|LILITH)\b[^\]]*\]", reply, re.IGNORECASE)
+    _trailing = _pov_re.search(reply)
     if _trailing:
         pov_block = (pov_block + "\n" + reply[_trailing.start():]).strip()
         reply = reply[:_trailing.start()].strip()
@@ -734,12 +785,13 @@ def _parse_deliberation_trace(pov_block: str) -> dict[str, str]:
     responses: dict[str, str] = {}
     if not pov_block.strip():
         return responses
+    _name_map = _aspect_name_to_id()
     # Split on each "[<symbol> NAME]" marker, keeping the NAME so we can attribute the text.
     parts = re.split(r"\[\s*\S?\s*([A-Za-z]+)\s*\]", pov_block)
     # parts = [pre, NAME1, body1, NAME2, body2, ...]
     for i in range(1, len(parts) - 1, 2):
         name = (parts[i] or "").strip().lower()
-        aid = _ASPECT_NAME_TO_ID.get(name)
+        aid = _name_map.get(name)
         if not aid:
             continue
         body = (parts[i + 1] or "").strip()
@@ -791,15 +843,8 @@ def build_standard_prompt(
     return "\n\n".join(parts)
 
 
-# Tool shortlist ordering after policy clamp (deterministic; complements prompt bias).
-_ASPECT_TOOL_WEIGHT: dict[str, dict[str, float]] = {
-    "nyx": {"ddg_search": 1.35, "fetch_article": 1.35, "wiki_search": 1.25, "arxiv_search": 1.2, "read_file": 1.08},
-    "morrigan": {"run_tests": 1.25, "apply_patch": 1.2, "grep_code": 1.15, "read_file": 1.05},
-    "lilith": {"read_file": 1.2, "list_dir": 1.1, "grep_code": 1.1, "git_diff": 1.08},
-    "echo": {"search_memories": 1.15, "read_file": 1.08},
-    "eris": {"grep_code": 1.1, "read_file": 1.05},
-    "cassandra": {"read_file": 1.12, "grep_code": 1.1},
-}
+# Tool shortlist ordering after policy clamp (deterministic; complements prompt bias). Weights are the
+# aspect's own: personalities/<id>.json "tools"."order_weights".
 
 
 def order_tools_for_aspect(names: list[str], aspect_id: str, cfg: dict | None) -> list[str]:
@@ -808,7 +853,11 @@ def order_tools_for_aspect(names: list[str], aspect_id: str, cfg: dict | None) -
     if cfg is not None and not cfg.get("aspect_tool_ordering_enabled", True):
         return sorted(names)
     aid = (aspect_id or "morrigan").strip().lower()
-    wmap = _ASPECT_TOOL_WEIGHT.get(aid, {})
+    from services.personality.aspect_data import aspect_value
+
+    wmap = aspect_value(aid, "tools", "order_weights", default={})
+    if not isinstance(wmap, dict):
+        wmap = {}
 
     def sort_key(t: str) -> tuple:
         return (-float(wmap.get(t, 1.0)), t)

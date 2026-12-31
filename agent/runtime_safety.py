@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 import os
@@ -46,23 +47,60 @@ _KNOWLEDGE_DIR: Path | None = None
 _KNOWLEDGE_LOCK = threading.Lock()
 
 
+_SHIPPED_RECORD = ".shipped.json"  # in the per-user knowledge root: what the last sync took from the release
+
+
 def _sync_shipped_knowledge(shipped: Path, dest: Path) -> None:
-    """Copy the shipped knowledge tree into the per-user root: files that are missing, or whose shipped copy
-    is newer (an upgrade changed it; copy2 keeps mtimes, so an unchanged file is never re-copied). Files the
-    user added are never touched."""
+    """Copy the shipped knowledge tree into the per-user root: files that are missing, and files an upgrade
+    changed. A shipped file the user edited keeps the edit, and files the user added are never touched.
+
+    "Edited" means the content differs from what was last copied, kept as {path: [sha256, shipped mtime]} in
+    _SHIPPED_RECORD. Dates can't tell: a release gives every file its own date (build_installer.ps1 uses git
+    archive), so each upgrade looked newer than the user's edit and overwrote it. Without a record for a
+    file, a differing copy counts as edited."""
     if not shipped.is_dir():
         return
+    record_file = dest / _SHIPPED_RECORD
+    try:
+        record = json.loads(record_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        record = {}
+    record = record if isinstance(record, dict) else {}
+    updated = dict(record)
     for src in shipped.rglob("*"):
         if not src.is_file():
             continue
-        out = dest / src.relative_to(shipped)
+        rel = src.relative_to(shipped)
+        out, key = dest / rel, rel.as_posix()
+        entry = record.get(key)
+        copied, seen = entry if isinstance(entry, list) and len(entry) == 2 else (None, None)
         try:
-            if out.is_file() and src.stat().st_mtime <= out.stat().st_mtime:
-                continue
-            out.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, out)
+            mtime = src.stat().st_mtime_ns
+            if out.is_file():
+                if copied and seen == mtime:
+                    continue  # same release as last time
+                new, mine = (hashlib.sha256(f.read_bytes()).hexdigest() for f in (src, out))
+                if mine != new and mine != copied:
+                    if copied:
+                        updated[key] = [copied, mtime]
+                    continue  # the user's edit stays
+            else:
+                new, mine = hashlib.sha256(src.read_bytes()).hexdigest(), None
+            if mine != new:
+                out.parent.mkdir(parents=True, exist_ok=True)
+                part = out.with_name(out.name + ".part")  # a half-written copy would later pass for an edit
+                shutil.copy2(src, part)
+                os.replace(part, out)
+            updated[key] = [new, mtime]
         except OSError as e:
             logger.debug("knowledge sync skipped %s: %s", src, e)
+    if updated != record:
+        try:
+            tmp = record_file.with_name(f"{_SHIPPED_RECORD}.{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(updated), encoding="utf-8")
+            os.replace(tmp, record_file)
+        except OSError as e:
+            logger.warning("knowledge sync: cannot save %s: %s", record_file, e)
 
 
 INSTALL_MARKER = REPO_ROOT / ".layla_installed"  # written into the installer payload only (build_installer.ps1)
@@ -645,8 +683,15 @@ def load_config() -> dict:
             "operator_protection_policy_pin_enabled": True,
             "ui_decision_trace_enabled": False,
             "aspect_tool_ordering_enabled": True,
+            # Expert lanes: route to the field's owner, and out-of-lane replies say so (services/personality/lanes.py).
+            "aspect_lanes_enabled": True,
+            # One-round council when a judgement question spans two or more lanes.
+            "aspect_council_enabled": True,
+            # Ask the model server whose field a question is in when its words don't make it clear (~0.4 s).
+            "aspect_lane_model_enabled": True,
+            # A new aspect with fields of expertise gets a knowledge base researched on the web.
+            "aspect_knowledge_research_enabled": True,
             "initiative_ledger_enabled": True,
-            "initiative_escalation_after_ignores": 4,
             "in_loop_plan_governance_enabled": True,
             "in_loop_plan_default_max_retries": 1,
             "plan_governance_require_nonempty_step_tools": False,
@@ -724,6 +769,10 @@ def load_config() -> dict:
             "tools_profile": "full",
             "tools_allow": [],
             "tools_deny": [],
+            # Tools only certain aspects may use: {"generate_gcode": ["brigid"]}. See services/tools/aspect_locks.py.
+            "aspect_tool_locks": {},
+            # Ids of aspects that are switched off. They keep their memories and come back when removed from here.
+            "aspects_disabled": [],
             "tool_groups": {},
             "tools_by_provider": {},
             "tool_loop_detection_enabled": True,
@@ -736,9 +785,7 @@ def load_config() -> dict:
             "http_cache_max_entries": 200,
             "inference_fallback_urls": [],
             "image_model": None,
-            "image_generation_model": None,
             "markdown_skills_dir": None,
-            "markdown_skills_watch": False,
             "browser_default_profile": "default",
             "browser_profiles": {},
             "browser_persistent_profiles": False,
@@ -759,8 +806,6 @@ def load_config() -> dict:
             "autonomous_mode": False,
             "autonomous_max_steps": 50,
             "autonomous_timeout_seconds": 60,
-            "autonomous_max_subagents": 3,
-            "autonomous_research_mode": False,
             "autonomous_allow_network": False,
             "autonomous_tool_allowlist": [
                 "read_file",
@@ -812,7 +857,7 @@ def load_config() -> dict:
             "auto_lint_test_fix_ruff_fix": False,
             "auto_lint_test_fix_run_tests": True,
             "output_quality_gate_enabled": True,
-            "enable_self_reflection": True,
+            "enable_self_reflection": False,
             "self_reflection_min_length": 200,
             "git_auto_commit": False,
             "github_repo": "",
@@ -859,6 +904,10 @@ def load_config() -> dict:
             "n_threads_batch": None,
             "use_mlock": False,
             "use_mmap": True,
+            # KV prompt-prefix cache (BL-108). On by default since the system head was made prefix-stable:
+            # measured on jinx-20b, the reply's prompt processing fell from ~20 s to ~10-13 s per turn.
+            "kv_prompt_cache_enabled": True,
+            "kv_prompt_cache_mb": 512,
             "top_p": 0.95,
             "repeat_penalty": 1.1,
             "top_k": 40,
@@ -956,6 +1005,22 @@ def load_config() -> dict:
             "completion_max_tokens": 256,
             "remote_model_name": "llama3.1",
             "llama_server_url": None,
+            # llama.cpp server only: ask the chat template to skip thinking, so short decision budgets get an answer.
+            "remote_disable_thinking": True,
+            # Managed model server (services/llm/model_server.py): Layla starts Basalt / llama-server itself and
+            # points inference at it. When enabled, load_config derives llama_server_url, remote_model_name and
+            # n_ctx from these keys (one owner), so they never disagree with the engine actually running.
+            "model_server_enabled": False,
+            "model_server_engine": "basalt",
+            "model_server_dir": "",
+            "model_server_model": "",
+            "model_server_port": 8090,
+            "model_server_context": 8192,
+            "model_server_alias": "layla",
+            "model_server_kv": "int8",
+            "model_server_ram_reserve_mib": 2048,
+            "model_server_ram_budget_gib": 4,
+            "model_server_start_timeout_seconds": 600,
             # Outbound Bearer token for an authenticated OpenAI-compatible inference endpoint
             # (OpenRouter / OpenAI / together.ai / a secured vLLM). Empty = no auth header (local servers).
             # Name contains 'api_key' so it is auto-routed to the OS keyring + redacted in GET /settings.
@@ -1029,7 +1094,6 @@ def load_config() -> dict:
             "deliberation_min_length": 100,
             "engineering_pipeline_enabled": False,
             "engineering_pipeline_default_mode": "chat",
-            "engineering_pipeline_max_clarify_rounds": 3,
             "engineering_pipeline_validator_max_retries": 1,
             "spotify_client_id": None,
             "spotify_client_secret": None,
@@ -1173,6 +1237,7 @@ def load_config() -> dict:
             # Genuinely-necessitated OFF (security): explicit False here so a blanket flip-on is
             # visible in the diff, not a silent absence. See the item-9 defaults-lock test.
             "plugins_enabled": False,
+            "plugins_disabled": [],  # plugin folders that are switched off one by one
             "skill_venv_enabled": False,
             "skill_packs_execute_enabled": False,
             "allow_legacy_remote_api_key": False,
@@ -1250,13 +1315,26 @@ def load_config() -> dict:
             logger.debug("auto-tune overlay skipped: %s", _at_err)
         finally:
             _applying_auto_tune = False
+        # Managed model server: inference goes where the engine Layla starts actually listens, and prompt
+        # budgets use the context it was started with. Applied AFTER auto-tune, which sizes n_ctx for the
+        # in-process model and would otherwise budget prompts for a window the engine does not have.
+        if defaults.get("model_server_enabled"):
+            try:
+                _ms_port = int(defaults.get("model_server_port") or 8090)
+                defaults["llama_server_url"] = f"http://127.0.0.1:{_ms_port}"
+                defaults["remote_model_name"] = str(defaults.get("model_server_alias") or "layla")
+                defaults["n_ctx"] = int(defaults.get("model_server_context") or 8192)
+                if str(defaults.get("inference_backend") or "auto").strip().lower() in ("", "auto", "llama_cpp"):
+                    defaults["inference_backend"] = "openai_compatible"
+            except (TypeError, ValueError) as _ms_err:
+                logger.warning("model_server settings invalid, ignoring: %s", _ms_err)
         _config_cache = defaults
         _config_mtime = current_mtime
         return _config_cache
 
 
 # The keys that used to live here as MATURITY_GATED_KEYS — inline_initiative_enabled,
-# initiative_engine_enabled, autonomous_research_mode, autonomous_mode,
+# initiative_engine_enabled, autonomous_mode,
 # initiative_project_proposals_enabled, autonomy_optimizer_enabled — are now plain settings
 # owned by config_schema.EDITABLE_SCHEMA. Nothing in this module overrides them; whatever the
 # operator's config says is what load_config returns.
@@ -1314,6 +1392,18 @@ def model_search_roots(cfg: dict | None = None) -> list[Path]:
     return roots
 
 
+def models_dir(cfg: dict | None = None) -> Path:
+    """THE models folder: config `models_dir` when set, else default_models_dir() (one owner).
+
+    Three modules re-derived this with a wrong REPO_ROOT (agent/, not the repo root) and so pointed
+    missing-model guidance and the doctor at agent/models.
+    """
+    if cfg is None:
+        cfg = load_config()
+    raw = (cfg or {}).get("models_dir")
+    return Path(raw).expanduser().resolve() if raw else default_models_dir()
+
+
 def resolve_model_path(cfg: dict | None = None) -> Path:
     """
     Resolve full path to model file. Uses models_dir from config if set, else default_models_dir.
@@ -1324,12 +1414,7 @@ def resolve_model_path(cfg: dict | None = None) -> Path:
     model_filename = (cfg.get("model_filename") or "").strip()
     if not model_filename or model_filename == "your-model.gguf":
         return default_models_dir() / "your-model.gguf"  # placeholder
-    models_dir_raw = cfg.get("models_dir")
-    if models_dir_raw:
-        models_dir = Path(models_dir_raw).expanduser().resolve()
-    else:
-        models_dir = default_models_dir()
-    primary = models_dir / model_filename
+    primary = models_dir(cfg) / model_filename
     if primary.exists():
         return primary.resolve()
     basename = Path(model_filename).name
@@ -1422,67 +1507,6 @@ def load_lens_knowledge() -> str:
     except Exception:
         pass
     return "\n\n".join(summaries) if summaries else ""
-
-
-def _knowledge_priority_from_text(text: str) -> str:
-    """Parse optional YAML front matter priority. Default support."""
-    if not (text or "").strip().startswith("---"):
-        return "support"
-    for line in (text or "").split("\n")[1:]:
-        line = line.strip()
-        if line == "---":
-            break
-        if line.lower().startswith("priority:") and ":" in line:
-            val = line.split(":", 1)[1].strip().lower()
-            if val in ("core", "support", "flavor"):
-                return val
-    return "support"
-
-
-def load_knowledge_docs(max_bytes: int = 6000) -> str:
-    """Walk knowledge/ and concatenate .md / .txt files up to max_bytes. Excludes .identity. Priority: core > support > flavor."""
-    kdir = knowledge_dir()
-    if not kdir.exists():
-        return ""
-    # Preset scoping (v1.7.5): when the operator has selected a preset/pack set, only inject
-    # docs from enabled packs. Default (nothing configured) -> _enabled is None -> all docs.
-    _enabled = None
-    _is_enabled = None
-    try:
-        from layla.memory.knowledge_packs import is_doc_enabled, resolve_enabled_packs
-        _enabled = resolve_enabled_packs(load_config())
-        _is_enabled = is_doc_enabled
-    except Exception:
-        _is_enabled = None
-    collected = []
-    for ext in ("*.md", "*.txt"):
-        for f in sorted(kdir.rglob(ext)):
-            if ".identity" in str(f):
-                continue
-            if _is_enabled is not None and not _is_enabled(f, _enabled):
-                continue
-            try:
-                text = _read_cached(f)
-                priority = _knowledge_priority_from_text(text)
-                if text.strip().startswith("---"):
-                    end = text.find("\n---", 3)
-                    body = text[end + 4:].strip() if end >= 0 else text
-                else:
-                    body = text
-                collected.append((priority, f"--- {f.name} ---\n{body[:8000]}"))
-            except Exception:
-                continue
-    order = {"core": 0, "support": 1, "flavor": 2}
-    collected.sort(key=lambda x: order.get(x[0], 1))
-    parts = []
-    total = 0
-    for _, chunk in collected:
-        if total >= max_bytes:
-            break
-        remaining = max_bytes - total
-        parts.append(chunk[:remaining])
-        total += len(parts[-1])
-    return "\n\n".join(parts)
 
 
 def is_tool_allowed(tool_name: str) -> bool:

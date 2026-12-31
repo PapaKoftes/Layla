@@ -288,42 +288,55 @@ def validate_gcode_text(gcode: str) -> dict[str, Any]:
 
     import re
 
+    # Parse G-code WORDS (letter + number), not substrings: "G21" is units, not a G2 arc; "M30" is program end,
+    # not spindle-on M3; a parenthesised comment's letters are not codes. Substring matching rejected every
+    # program that starts with the standard "G21" as a feed-less cut.
+    word_re = re.compile(r"([A-Z])\s*([-+]?(?:\d+\.?\d*|\.\d+))")
+    modal_motion: int | None = None
     for ln in lines:
-        up = ln.upper()
-        # Units: G20 (inches) or G21 (mm)
-        if "G20" in up or "G21" in up:
+        up = re.sub(r"\([^)]*\)", " ", ln.upper())
+        words = word_re.findall(up)
+        g_codes: list[int] = []
+        m_codes: list[int] = []
+        has_axis = False
+        line_has_feed = False
+        for letter, num in words:
+            if letter in "GM":
+                try:
+                    v = float(num)
+                except ValueError:
+                    continue
+                if v != int(v):  # e.g. G64.1 - outside the safe subset
+                    errors.append(f"unknown_{letter.lower()}{num}")
+                    continue
+                (g_codes if letter == "G" else m_codes).append(int(v))
+            elif letter == "F":
+                line_has_feed = True
+            elif letter in "XYZIJKR":
+                has_axis = True
+        if 20 in g_codes or 21 in g_codes:
             saw_units = True
-        # Spindle: M3/M4 on, M5 off
-        if "M3" in up or "M4" in up:
+        if 3 in m_codes or 4 in m_codes:
             saw_spindle_on = True
-        if "M5" in up:
+        if 5 in m_codes:
             saw_spindle_off = True
-        # Feed word
-        if "F" in up:
-            saw_feed = True
-        # Unknown G/M codes outside safe subset
-        for m in re.findall(r"\bG(\d{1,3})\b", up):
-            try:
-                code = int(m)
-            except ValueError:
-                continue
+        for code in g_codes:
             if code not in safe_g:
                 errors.append(f"unknown_g{code}")
-        for m in re.findall(r"\bM(\d{1,3})\b", up):
-            try:
-                code = int(m)
-            except ValueError:
-                continue
+        for code in m_codes:
             if code not in safe_m:
                 errors.append(f"unknown_m{code}")
-
-        # Motion presence + feed-before-cut heuristic (first G1/G2/G3 should have feed set)
-        if up.startswith("G0") or up.startswith("G00") or up.startswith("G1") or up.startswith("G01") or up.startswith("G2") or up.startswith("G02") or up.startswith("G3") or up.startswith("G03"):
+        motion = [c for c in g_codes if c in (0, 1, 2, 3)]
+        if motion:
+            modal_motion = motion[-1]
             saw_motion = True
-        if (up.startswith("G1") or up.startswith("G01") or up.startswith("G2") or up.startswith("G02") or up.startswith("G3") or up.startswith("G03")) and not saw_feed:
-            # Allow feed on same line (e.g., "G1 X.. Y.. F300")
-            if "F" not in up:
-                feed_before_first_cut_ok = False
+        # A cutting move: G1/G2/G3 given on this line, or modal G1/G2/G3 with axis words. Its feed must already
+        # be set, or be on the same line.
+        cutting = (motion and motion[-1] in (1, 2, 3)) or (not motion and has_axis and modal_motion in (1, 2, 3))
+        if cutting and not saw_feed and not line_has_feed:
+            feed_before_first_cut_ok = False
+        if line_has_feed:
+            saw_feed = True
 
     if not saw_units:
         warnings.append("missing_units_g20_g21")

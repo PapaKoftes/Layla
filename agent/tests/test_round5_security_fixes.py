@@ -92,3 +92,12 @@ def test_executor_clamps_workspace_outside_config_sandbox_root(tmp_path):
     assert _run(outside) == str(cfg_root)          # outside → clamped to config root
     assert _run(subdir) == str(subdir)             # subdir of sandbox_root → preserved
     assert _run(cfg_root) == str(cfg_root)         # exact root → preserved
+
+
+def test_model_launch_and_inference_target_keys_are_remote_protected():
+    # model_server_dir decides which executable Layla starts; models_dir/model_filename take absolute
+    # paths; the URL keys decide where prompts and memory are sent. None may be set remotely.
+    from routers.settings import _REMOTE_PROTECTED_KEYS as P
+    for k in ("model_server_dir", "model_server_model", "model_server_engine", "models_dir",
+              "model_filename", "llama_server_url", "elasticsearch_url", "discord_webhook_url"):
+        assert k in P, f"{k} is not remote-protected"

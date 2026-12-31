@@ -79,3 +79,23 @@ def test_possessive_personal_data_imperatives_need_tools():
     # …but a genuinely self-contained possessive (no personal-data referent) stays self-contained.
     for g in ("write a poem about my dog", "my favorite color is blue, suggest a matching shade"):
         assert Q(g) is True, g
+
+
+def test_work_on_existing_code_needs_tools():
+    # Live routing check: each of these was answered from the model alone, about code it had never opened.
+    for q in [
+        "fix the failing tests", "refactor the login flow to use sessions", "refactor the module",
+        "add a dark mode to the app", "write unit tests for the parser", "rename the config class everywhere",
+        "please debug the crash on startup", "analyze and refactor the module with a full implementation plan",
+        "can you review the api?",
+    ]:
+        assert not rb.is_self_contained_question(q), q
+
+
+def test_work_wording_without_existing_code_stays_direct():
+    for q in [
+        "Fix the grammar: he go to school", "fix the bug in this: def f(x): retrun x", "explain how to refactor a module",
+        "write a poem for my class", "add the numbers 3 and 4", "analyze the poem The Raven", "improve the opening of my speech",
+        "which digit comes next: 2, 4, 8?", "was the budget overrun last year common?",
+    ]:
+        assert rb.is_self_contained_question(q), q

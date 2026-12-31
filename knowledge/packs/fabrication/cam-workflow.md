@@ -1,7 +1,7 @@
 ---
 priority: support
 domain: fabrication
-aspect: morrigan
+aspect: brigid
 summary: Model to machine — stock/WCS, 2D/3D toolpaths, tabs, leads, climb vs conventional, sim, posts.
 ---
 

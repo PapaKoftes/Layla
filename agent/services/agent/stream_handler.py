@@ -130,6 +130,7 @@ def _stream_reason_body(
     """Inner generator: prompt + streaming tokens (model override set by stream_reason)."""
     import orchestrator
     import runtime_safety
+    from services.agent.goal_context import set_previous_message
     from services.agent.response_builder import (
         is_junk_reply as _is_junk_reply,
     )
@@ -144,6 +145,7 @@ def _stream_reason_body(
         semantic_recall as _semantic_recall,
     )
 
+    set_previous_message(conversation_history, goal)
     active_aspect = orchestrator.select_aspect(goal, force_aspect=aspect_id)
     # Classify reasoning need for the streaming path (same logic as the non-streaming path).
     # This gates expensive _build_system_head ops so "hi" doesn't trigger ChromaDB + graph + workspace.
@@ -376,6 +378,12 @@ def _stream_reason_body(
     if held_tokens and not _is_junk_reply(buffer):
         for t in held_tokens:
             yield t
+    if not skip_self_reflection and not _json_suppressed and not (client_abort_event is not None and client_abort_event.is_set()):
+        from services.agent.self_review import correction
+
+        fix = correction(goal, buffer, cfg)
+        if fix:
+            yield fix
 
 
 def _stream_deliberation(

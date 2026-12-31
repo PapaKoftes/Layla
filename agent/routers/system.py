@@ -268,6 +268,21 @@ def health(request: Request):
         }
     except Exception:
         pass
+    if cfg.get("model_server_enabled"):
+        # The managed engine IS the model: "loaded" means it answers, and a crash or bad path is shown, not
+        # hidden behind a generic "model not loaded".
+        try:
+            from services.llm import model_server as _ms
+
+            _mss = _ms.status(cfg)
+            payload["model_server"] = _mss
+            payload["model_loaded"] = model_loaded = _mss.get("status") == "ready"
+            payload.setdefault("backends", {})["model_server"] = {"status": _mss.get("status"),
+                                                                   "url": _mss.get("url")}
+            if _mss.get("status") not in ("ready", "starting"):
+                model_status = {"error": f"Model server {_mss.get('status')}: {_mss.get('error') or ''}".strip()}
+        except Exception as _mse:
+            logger.debug("model_server health skipped: %s", _mse)
     _kie = getattr(request.app.state, "knowledge_index_error", None)
     if _kie:
         payload["knowledge_index_error"] = _kie
@@ -379,6 +394,7 @@ def health(request: Request):
             "ui_agent_stream_timeout_seconds": cfg.get("ui_agent_stream_timeout_seconds"),
             "ui_agent_json_timeout_seconds": cfg.get("ui_agent_json_timeout_seconds"),
             "ui_stalled_silence_ms": cfg.get("ui_stalled_silence_ms"),
+            "ui_theme_preset": str(cfg.get("ui_theme_preset") or ""),
         }
         # Hardware-adaptive optimization: which tier was detected + applied (or null if opted out).
         payload["auto_tune"] = {
@@ -386,18 +402,12 @@ def health(request: Request):
             "tier": cfg.get("_auto_tune_tier"),
         }
         try:
-            mf = (cfg.get("model_filename") or "")
-            payload["active_model"] = Path(str(mf)).name if mf else ""
-            # Lifecycle-1: surface whether the configured model file actually exists on disk, so a
-            # missing GGUF is visible in /health instead of only failing at the first inference.
-            try:
-                import runtime_safety as _rs_h
-                _mdir = Path(cfg.get("models_dir") or _rs_h.default_models_dir())
-                payload["model_present"] = bool(mf) and (_mdir / Path(str(mf)).name).exists()
-            except Exception:
-                payload["model_present"] = None
+            # Lifecycle-1: model_present surfaces a missing model file here instead of at the first inference.
+            from services.llm.model_server import answering_model
+
+            payload["active_model"], payload["model_present"] = answering_model(cfg)
         except Exception:
-            payload["active_model"] = ""
+            payload["active_model"], payload["model_present"] = "", None
         payload["effective_config"] = build_effective_config_public(cfg, _eff)
         payload["features_enabled"] = build_features_enabled(cfg, _eff)
         payload["config"] = {

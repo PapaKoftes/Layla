@@ -38,12 +38,12 @@ async def set_response_language(request: Request):
         body = {}
     raw = str((body or {}).get("language") or "").strip()
     key = normalize_language(raw) if raw else ""
+    if raw and not key and raw.lower() not in ("auto", "default"):
+        return {"ok": False, "error": f"unsupported language: {raw[:40]}"}
     try:
-        from runtime_safety import load_config
-        from services.infrastructure.setup_engine import save_config
-        cfg = load_config() or {}
-        cfg["response_language"] = key
-        save_config(cfg)
+        from runtime_safety import save_config_keys
+
+        save_config_keys({"response_language": key}, editable_only=False, clamp=False)
     except Exception as e:
         return {"ok": False, "error": str(e)}
     return {"ok": True, "response_language": key, "preview": build_language_block(key)}

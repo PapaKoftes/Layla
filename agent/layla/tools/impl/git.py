@@ -30,6 +30,38 @@ logger = logging.getLogger("layla")
 
 # Injected by layla.tools.registry with the assembled TOOLS dict (same object in every module).
 TOOLS: dict = {}
+
+
+def _repos_inside(folder: Path, limit: int = 5) -> list[str]:
+    try:
+        return [str(d) for d in sorted(folder.iterdir()) if d.is_dir() and (d / ".git").exists()][:limit]
+    except OSError:
+        return []
+
+
+def _explain_not_a_repo(fn):
+    """A git call on a folder that is not a repository names the repositories directly inside it. Live sweep
+    (Qwen4): asked about "the repo folder", the model passed the workspace root, got "not a git repository", listed
+    the folder and told the operator the (real) repository was not one."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        out = fn(*args, **kwargs)
+        try:
+            text = " ".join(str(out.get(k) or "") for k in ("error", "output")) if isinstance(out, dict) else ""
+            if out.get("ok") is False and "not a git repository" in text.lower():
+                repo = kwargs.get("repo") if "repo" in kwargs else (args[0] if args else "")
+                inside = _repos_inside(Path(str(repo))) if repo else []
+                if inside:
+                    out["hint"] = "Not a repository itself. Git repositories inside it: " + ", ".join(inside) + " - pass one as repo."
+        except Exception as e:
+            logger.debug("git not-a-repo hint failed: %s", e)
+        return out
+
+    return wrapper
+
+@_explain_not_a_repo
 def git_status(repo: str) -> dict:
     repo_path = Path(repo)
     if not inside_sandbox(repo_path):
@@ -42,8 +74,18 @@ def git_status(repo: str) -> dict:
         encoding="utf-8",
         errors="replace",
     )
-    return {"ok": result.returncode == 0, "output": result.stdout or ""}
+    return _git_out(result)
 
+
+def _git_out(result, limit: int = 8000) -> dict:
+    """ok + stdout; on failure git's own reason. Live sweep: git_status in a folder that was not a repository
+    returned {"ok": false, "output": ""} - the model never learned why and repeated the call."""
+    out = {"ok": result.returncode == 0, "output": (result.stdout or "")[:limit]}
+    if result.returncode != 0:
+        out["error"] = (result.stderr or "").strip()[:1000] or f"git exited with code {result.returncode}"
+    return out
+
+@_explain_not_a_repo
 def git_diff(repo: str) -> dict:
     repo_path = Path(repo)
     if not inside_sandbox(repo_path):
@@ -56,8 +98,9 @@ def git_diff(repo: str) -> dict:
         encoding="utf-8",
         errors="replace",
     )
-    return {"ok": result.returncode == 0, "output": (result.stdout or "")[:8000]}
+    return _git_out(result, 8000)
 
+@_explain_not_a_repo
 def git_log(repo: str, n: int = 10) -> dict:
     repo_path = Path(repo)
     if not inside_sandbox(repo_path):
@@ -70,8 +113,9 @@ def git_log(repo: str, n: int = 10) -> dict:
         encoding="utf-8",
         errors="replace",
     )
-    return {"ok": result.returncode == 0, "output": (result.stdout or "")[:4000]}
+    return _git_out(result, 4000)
 
+@_explain_not_a_repo
 def git_branch(repo: str) -> dict:
     repo_path = Path(repo)
     if not inside_sandbox(repo_path):
@@ -84,20 +128,26 @@ def git_branch(repo: str) -> dict:
         encoding="utf-8",
         errors="replace",
     )
-    return {"ok": result.returncode == 0, "output": (result.stdout or "").strip()}
+    out = _git_out(result)
+    out["output"] = out["output"].strip()
+    return out
 
-def git_add(repo: str, path: str = ".") -> dict:
+@_explain_not_a_repo
+def git_add(repo: str, path: str = ".", files: list | None = None) -> dict:
     """Stage files for commit. path: file or '.' for all."""
     repo_path = Path(repo)
     if not inside_sandbox(repo_path):
         return {"ok": False, "error": "Outside sandbox"}
+    # models pass a list of files (live: files=["a.txt"], which was dropped and "." staged instead)
+    targets = [str(f) for f in files if str(f).strip()] if isinstance(files, list) and files else [path]
     result = subprocess.run(
-        ["git", "add", path],
+        ["git", "add", "--", *targets],
         cwd=str(repo_path),
         capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     return {"ok": result.returncode == 0, "output": result.stdout or result.stderr or ""}
 
+@_explain_not_a_repo
 def git_commit(repo: str, message: str, add_all: bool = False) -> dict:
     """Commit staged changes. If add_all=True, stages everything first."""
     repo_path = Path(repo)
@@ -121,6 +171,7 @@ def git_commit(repo: str, message: str, add_all: bool = False) -> dict:
             pass
     return {"ok": ok, "output": (result.stdout or result.stderr or "")[:2000]}
 
+@_explain_not_a_repo
 def git_push(repo: str, remote: str = "origin", branch: str = "") -> dict:
     """Push commits to remote. branch: empty = current branch."""
     repo_path = Path(repo)
@@ -137,6 +188,7 @@ def git_push(repo: str, remote: str = "origin", branch: str = "") -> dict:
     )
     return {"ok": result.returncode == 0, "output": (result.stdout or result.stderr or "")[:2000]}
 
+@_explain_not_a_repo
 def git_pull(repo: str, remote: str = "origin", branch: str = "") -> dict:
     """Pull from remote. branch: empty = current branch."""
     repo_path = Path(repo)
@@ -153,6 +205,7 @@ def git_pull(repo: str, remote: str = "origin", branch: str = "") -> dict:
     )
     return {"ok": result.returncode == 0, "output": (result.stdout or result.stderr or "")[:2000]}
 
+@_explain_not_a_repo
 def git_stash(repo: str, action: str = "list", message: str = "") -> dict:
     """Stash changes. action: list|push|pop|apply."""
     repo_path = Path(repo)
@@ -173,6 +226,7 @@ def git_stash(repo: str, action: str = "list", message: str = "") -> dict:
     )
     return {"ok": result.returncode == 0, "output": (result.stdout or result.stderr or "")[:2000]}
 
+@_explain_not_a_repo
 def git_revert(repo: str, commit: str, no_commit: bool = False) -> dict:
     """Revert a commit. commit: hash or HEAD~1. no_commit=True leaves changes staged."""
     repo_path = Path(repo)
@@ -188,6 +242,7 @@ def git_revert(repo: str, commit: str, no_commit: bool = False) -> dict:
     )
     return {"ok": result.returncode == 0, "output": (result.stdout or result.stderr or "")[:2000]}
 
+@_explain_not_a_repo
 def git_clone(url: str, dest: str, depth: int = 0) -> dict:
     """Clone a git repo. dest: path inside sandbox. depth: 0 = full clone."""
     dest_path = Path(dest)
@@ -203,6 +258,7 @@ def git_clone(url: str, dest: str, depth: int = 0) -> dict:
     )
     return {"ok": result.returncode == 0, "output": (result.stdout or result.stderr or "")[:2000]}
 
+@_explain_not_a_repo
 def git_worktree_add(repo: str, path: str, branch: str = "", new_branch: str = "") -> dict:
     """Add a git worktree at path (sandboxed). branch: existing ref to checkout; if empty, default branch tip. new_branch: if set, create and checkout new branch at path (optional start ref in branch)."""
     repo_path = Path(repo).resolve()
@@ -262,6 +318,7 @@ def git_worktree_add(repo: str, path: str, branch: str = "", new_branch: str = "
         "output": (result.stdout or result.stderr or "")[:4000],
     }
 
+@_explain_not_a_repo
 def git_worktree_remove(repo: str, path: str, force: bool = False) -> dict:
     """Remove a git worktree directory registration (path must match an existing worktree)."""
     repo_path = Path(repo).resolve()
@@ -304,6 +361,7 @@ def git_worktree_remove(repo: str, path: str, force: bool = False) -> dict:
     )
     return {"ok": result.returncode == 0, "output": (result.stdout or result.stderr or "")[:4000]}
 
+@_explain_not_a_repo
 def git_blame(repo: str, file_path: str, line_start: int = 1, line_end: int = 0) -> dict:
     """Run git blame on a file. Returns per-line author, commit hash, date, content."""
     repo_path = Path(repo)

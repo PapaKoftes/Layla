@@ -56,13 +56,19 @@ def add_rule(body: RuleBody, request: Request):
 
 
 @router.post("/rules/{rule_id}/enabled")
-def set_enabled(rule_id: int, enabled: bool = True):
+def set_enabled(rule_id: int, request: Request, enabled: bool = True):
+    _b = _require_local(request)
+    if _b is not None:
+        return _b
     from services.automation.rules_engine import set_enabled as _set
     return _set(rule_id, enabled)
 
 
 @router.delete("/rules/{rule_id}")
-def delete_rule(rule_id: int):
+def delete_rule(rule_id: int, request: Request):
+    _b = _require_local(request)
+    if _b is not None:
+        return _b
     from services.automation.rules_engine import delete_rule as _del
     return _del(rule_id)
 

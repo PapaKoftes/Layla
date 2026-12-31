@@ -34,12 +34,28 @@ TOOLS: dict = {}
 
 
 def _resolve_sandboxed_path(path: str) -> Path:
-    p = Path(path)
-    if p.is_absolute():
-        return p.resolve()
     base = getattr(_effective_sandbox, "path", None)
     root = Path(base) if base else _get_sandbox()
-    return (Path(root) / path).resolve()
+    raw = str(path or "").strip()
+    # Models address the workspace root as "/", ".", "./" or "" (live, jinx-20b: list_dir {"path": "/"}).
+    # On Windows "/" resolved to C:\ -> "Path not found", and the reply turned that into "the workspace is
+    # empty". These all mean the workspace root.
+    if raw.strip("/\\.") == "":
+        return Path(root).resolve()
+    # "/workspace", "workspace", or the root folder's own name also mean the root (live: list_dir
+    # {"path": "/workspace"} -> "Path not found" -> "your workspace path is invalid") — unless a real
+    # subfolder by that name exists.
+    _alias = raw.replace("\\", "/").strip("/").removeprefix("./").strip("/").lower()
+    if _alias in ("workspace", Path(root).name.lower()) and not (Path(root) / _alias).exists():
+        return Path(root).resolve()
+    p = Path(raw)
+    if p.is_absolute():
+        return p.resolve()
+    # Windows: "/notes.md" is rooted but drive-less — not absolute, and joining it would jump to the drive
+    # root. A model means workspace-relative.
+    if p.root and not p.drive:
+        raw = raw.lstrip("/\\")
+    return (Path(root) / raw).resolve()
 
 
 def _ensure_inside_sandbox(target: Path) -> tuple[bool, dict | None]:
@@ -697,8 +713,6 @@ def understand_file_tool(path: str, content: str | None = None) -> dict:
             ok, err = _ensure_inside_sandbox(target)
             if not ok:
                 return err or {"ok": False, "error": "Outside sandbox"}
-        agent_dir = Path(__file__).resolve().parent.parent.parent
-        sys.path.insert(0, str(agent_dir))
         from layla.file_understanding import analyze_file
         if content is not None:
             return {"ok": True, **analyze_file(file_path=path, content=content)}
@@ -722,7 +736,12 @@ def json_query(path: str, query: str = "") -> dict:
         data = _json.loads(target.read_text(encoding="utf-8"))
         if not query:
             return {"ok": True, "data": str(data)[:4000]}
-        parts = query.split(".")
+        # Also accept the JSONPath/jq spellings models write: "$.users[0].name", ".users[0]", "users[0]['name']".
+        import re as _re
+
+        q = _re.sub(r"\[\s*['\"]?([^\]'\"]+)['\"]?\s*\]", r".\1", query.strip())
+        q = _re.sub(r"^\$?\.?", "", q)
+        parts = [x for x in q.split(".") if x != ""]
         val = data
         for p in parts:
             if isinstance(val, dict):
@@ -1057,7 +1076,7 @@ def yaml_read(path: str) -> dict:
             m = _re.match(r'^(\w[\w\-\.]*)\s*:\s*(.+)$', line.strip())
             if m:
                 data[m.group(1)] = m.group(2).strip()
-        return {"ok": True, "path": str(target), "data": data, "note": "Basic parse â€” install pyyaml: pip install pyyaml"}
+        return {"ok": True, "path": str(target), "data": data, "note": "Basic parse — install pyyaml: pip install pyyaml"}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
@@ -1111,6 +1130,8 @@ def hash_file(path: str, algorithm: str = "sha256") -> dict:
 def base64_tool(data: str, mode: str = "encode", encoding: str = "utf-8") -> dict:
     """Base64 encode/decode. mode: encode | decode | encode_url | decode_url."""
     import base64 as _b64
+    mode = {"encoding": "encode", "decoding": "decode", "b64encode": "encode", "b64decode": "decode"}.get(
+        str(mode or "encode").strip().lower(), str(mode or "encode").strip().lower())
     try:
         if mode == "encode":
             result = _b64.b64encode(data.encode(encoding)).decode("ascii")
@@ -1256,14 +1277,21 @@ def merge_pdf(paths: list, output: str) -> dict:
         if not inside_sandbox(Path(p)):
             return {"ok": False, "error": f"Path outside sandbox: {p}"}
     try:
-        from pypdf import PdfMerger
-        merger = PdfMerger()
+        # PdfWriter.append (pypdf >= 3). PdfMerger was removed in pypdf 5, and its ImportError was reported as
+        # "pypdf not installed" while pypdf 7 WAS installed — merge_pdf never worked on a current install.
+        from pypdf import PdfWriter
+        writer = PdfWriter()
+        merged = 0
         for p in paths:
             if Path(p).exists():
-                merger.append(str(p))
-        merger.write(str(out))
-        merger.close()
-        return {"ok": True, "output": str(out), "merged": len(paths)}
+                writer.append(str(p))
+                merged += 1
+        if not merged:
+            return {"ok": False, "error": "none of the given PDFs exist"}
+        with open(out, "wb") as fh:
+            writer.write(fh)
+        writer.close()
+        return {"ok": True, "output": str(out), "merged": merged}
     except ImportError:
         return {"ok": False, "error": "pypdf not installed: pip install pypdf"}
     except Exception as e:

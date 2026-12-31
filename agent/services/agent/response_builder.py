@@ -4,6 +4,7 @@ Response text cleaning and formatting for the agent loop.
 Extracted from agent_loop.py — Phase 2 decomposition.
 These functions clean model output before it reaches the user.
 """
+import functools
 import json
 import logging
 import re
@@ -134,6 +135,29 @@ _PERSONAL_DATA_RE = re.compile(
 )
 
 
+# Work on code that already exists ("fix the failing tests", "add a dark mode to the app"). Answered without tools she
+# can only talk about code she has not opened. Verbs that are also everyday words need an unmistakable software noun.
+_CODE_NOUN = (r"(?:modules?|parsers?|apps?|application|apis?|endpoints?|backend|frontend|servers?|unit\s+tests?|test\s+suite|"
+              r"components?|codebase|repo(?:sitory)?|login|database|scripts?|cli|middleware|routers?)")
+_WORK_REQUEST_RE = re.compile(
+    r"^(?:(?:please|now|then|ok(?:ay)?|can\s+you|could\s+you|analy[sz]e\s+and|review\s+and)[\s,]+)*"
+    r"(?:(?:fix|debug|refactor|rename|migrate|optimi[sz]e|lint|deploy|implement)\b[^\n]{0,80}?\b(?:the|this|that|my|our|all)\s"
+    r"[^\n]{0,40}?\b(?:" + _CODE_NOUN + r"|tests?|bugs?|class(?:es)?|methods?|functions?|builds?|errors?|crash(?:es)?|flow|ui|page)\b"
+    r"|(?:add|write|update|change|remove|improve|analy[sz]e|review|extend)\b[^\n]{0,80}?\b(?:the|this|that|my|our)\s"
+    r"[^\n]{0,40}?\b" + _CODE_NOUN + r"\b)",
+    re.IGNORECASE,
+)
+
+
+def _signals(words: tuple[str, ...]) -> re.Pattern:
+    """Any of ``words``, starting at a word start: "run " is not in "overrun ", "git " is not in "digit "."""
+    return re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in words) + ")")
+
+
+_NEEDS_TOOLS_RE, _HARD_TOOL_RE = _signals(_NEEDS_TOOLS_SIGNALS), _signals(_HARD_TOOL_SIGNALS)
+_PASTED_RE = re.compile(r"```|:\s*\S")  # the material is in the message itself
+
+
 def is_self_contained_question(goal: str) -> bool:
     """True when a goal is answerable from the model alone — no tools/files/memory/web.
 
@@ -166,10 +190,12 @@ def is_self_contained_question(goal: str) -> bool:
         _PATH_RE.search(g) or _FILENAME_RE.search(g)
         or any(s in gl for s in _WORKSPACE_REF_SIGNALS)
     )
-    _hard = any(s in gl for s in _HARD_TOOL_SIGNALS) or bool(_PERSONAL_DATA_RE.search(gl))
+    _hard = bool(_HARD_TOOL_RE.search(gl)) or bool(_PERSONAL_DATA_RE.search(gl))
     if not _points_at_workspace and not _hard and any(gl.startswith(p) for p in _GENERAL_QA_PREFIXES):
         return True
-    if any(sig in gl for sig in _NEEDS_TOOLS_SIGNALS):
+    if _NEEDS_TOOLS_RE.search(gl):
+        return False
+    if _WORK_REQUEST_RE.search(g) and not _PASTED_RE.search(g):
         return False
     # a filesystem path or a filename with a known extension → a tool is needed
     if _PATH_RE.search(g) or _FILENAME_RE.search(g):
@@ -240,6 +266,10 @@ def quick_reply_for_trivial_turn(goal: str) -> str:
     """Return instant deterministic replies for tiny chat turns."""
     g = (goal or "").strip()
     if not g:
+        return ""
+    import runtime_safety
+
+    if runtime_safety.load_config().get("force_full_pipeline", False):  # debugging: every turn runs the whole loop
         return ""
     gl = g.lower()
     if gl.startswith("reply exactly "):
@@ -334,7 +364,7 @@ def truncate_at_next_user_turn(text: str) -> str:
             # EXAMPLE the user asked for ("Sure. You: Hi. Assistant: Hello!") — not the model role-playing
             # the next turn, so don't cut it. A LINE-START "User:" is the common next-turn hallucination.
             if not _line_start and re.search(
-                r"\b(?:Assistant|Bot|AI|Layla|Morrigan|Nyx|Echo|Eris|Cassandra|Lilith)\s*:",
+                r"\b(?:Assistant|Bot|AI|Layla|" + _aspect_names_alt() + r")\s*:",
                 t[mt.end():mt.end() + 200], re.IGNORECASE,
             ):
                 continue
@@ -356,7 +386,7 @@ def truncate_at_next_user_turn(text: str) -> str:
 _STREAM_MARKER_RE = re.compile(
     r"\[(?:EARNED_TITLE|TOOL|REFUSED|INQUIRY|MERGE|THINK|PLAN|STEP|ANSWER|CONCLUSION|"
     r"ASPECT|NOTE|SYSTEM|CONTEXT|Active aspect|"
-    r"[^\]]*\b(?:MORRIGAN|NYX|ECHO|ERIS|CASSANDRA|LILITH))\b[^\]]*\]",
+    r"[^\]]*\b(?:ASPECT_NAMES))\b[^\]]*\]",
     re.IGNORECASE,
 )
 # Generic bracketed ALL-CAPS scaffold catch-all — parity with the done-frame strip (see the
@@ -373,8 +403,46 @@ _STREAM_ALLCAPS_MARKER_RE = re.compile(r"\[(?!TOOL\b)[A-Z][A-Z0-9_]{2,}\s*:[^\]]
 # The old strip only caught the bare `Name:` form. _strip_leading_speaker_label() below covers the
 # full decorated/sigil/heading/Layla/newline vocabulary, NAME-GATED so a real heading ("## Overview")
 # or prose that merely starts with a word is never touched.
-_ASPECT_NAMES_BASE = ("Layla", "Morrigan", "Nyx", "Echo", "Eris", "Cassandra", "Lilith")
-_ASPECT_SIGILS = "⚔✦◎⚡⌖⊛"
+# Names and sigils come from the loaded aspects (personalities/*.json), so an added aspect's self-label is
+# stripped too; the literals are only the floor if the aspects cannot be read.
+_ASPECT_NAMES_FLOOR = ("Layla", "Morrigan", "Nyx", "Echo", "Eris", "Cassandra", "Lilith")
+_ASPECT_SIGILS_FLOOR = "⚔✦◎⚡⌖⊛"
+
+
+def _aspect_names_base() -> tuple[str, ...]:
+    try:
+        from services.personality.aspect_data import aspect_names
+
+        names = [n for n in aspect_names() if n]
+    except Exception:
+        names = []
+    out = ["Layla"] + [n for n in (names or list(_ASPECT_NAMES_FLOOR)) if n != "Layla"]
+    return tuple(dict.fromkeys(out))
+
+
+def _aspect_names_alt() -> str:
+    """The loaded aspects' names as a regex alternation, without "Layla"."""
+    return "|".join(re.escape(n) for n in _aspect_names_base() if n != "Layla")
+
+
+@functools.lru_cache(maxsize=8)
+def _with_aspect_names(pattern: re.Pattern, names: str) -> re.Pattern:
+    """A module-level pattern with its ASPECT_NAMES placeholder filled in, recompiled only when the aspects change."""
+    return re.compile(pattern.pattern.replace("ASPECT_NAMES", names), pattern.flags)
+
+
+def stream_marker_re() -> re.Pattern:
+    return _with_aspect_names(_STREAM_MARKER_RE, _aspect_names_alt())
+
+
+def _aspect_sigils() -> str:
+    try:
+        from services.personality.aspect_data import aspect_sigils
+
+        s = aspect_sigils()
+    except Exception:
+        s = ""
+    return "".join(dict.fromkeys(_ASPECT_SIGILS_FLOOR + s))
 
 # Custom (operator-created) aspect display names, resolved lazily + cached so a leading
 # 'CustomName:' label is stripped on EVERY reply path (fast-path, /v1, Ollama, /voice, deliberation)
@@ -399,7 +467,7 @@ def _known_custom_aspect_names() -> tuple[str, ...]:
                 continue
             n = str(a.get("name") or "").strip()
             # Skip built-ins (already covered) and absurd/blank names.
-            if n and n.lower() not in {b.lower() for b in _ASPECT_NAMES_BASE} and 1 <= len(n) <= 60 and n not in out:
+            if n and n.lower() not in {b.lower() for b in _aspect_names_base()} and 1 <= len(n) <= 60 and n not in out:
                 out.append(n)
     except Exception:
         pass
@@ -425,13 +493,22 @@ def _strip_leading_speaker_label(t: str, extra_names: tuple[str, ...] = (), acti
     context) the bare form strips defensively for all names, as before."""
     if not t:
         return t
-    names = tuple(n for n in (_ASPECT_NAMES_BASE + tuple(extra_names) + _known_custom_aspect_names()) if n)
+    names = tuple(n for n in (_aspect_names_base() + tuple(extra_names) + _known_custom_aspect_names()) if n)
     if not names:
         return t
+    if "(" in t[:160]:  # a council's first section heading is content, not a self-label
+        try:
+            import orchestrator
+            from services.personality.lanes import is_council_heading
+
+            if is_council_heading(t, orchestrator._load_aspects()):
+                return t
+        except Exception as e:
+            logger.debug("council heading check failed: %s", e)
     name_alt = "|".join(re.escape(n) for n in names)
     # Tolerate a trailing VS16 (U+FE0F) emoji variation selector on the sigil ("⚔️ Morrigan:") — the
-    # bare codepoint is in _ASPECT_SIGILS but the presentation selector after it broke the ^ anchor.
-    sig = "[" + _ASPECT_SIGILS + "]️?"
+    # bare codepoint is in _aspect_sigils() but the presentation selector after it broke the ^ anchor.
+    sig = "[" + _aspect_sigils() + "]️?"
     # `core` = optional "Layla", a sigil on EITHER side of the name (sigil-then-name "⚔ Morrigan"
     # AND name-then-sigil "Morrigan ⚡"), and an optional aspect name — requiring ≥1 real token.
     # Name boundary: "(?![A-Za-z0-9])" instead of "\b" so a name wrapped in UNDERSCORE emphasis
@@ -583,7 +660,7 @@ def stream_safe_prefix(raw: str, already_emitted: int) -> tuple[str, int]:
     # leading "\n" defeated them and the doubled "Morrigan:" tag streamed live for the whole generation.
     # The done frame already strips first; measuring already_emitted against the same lstripped string
     # every call keeps the emit counter consistent (leading whitespace is at position 0 and constant).
-    clean = _strip_reasoning_traces(_STREAM_ALLCAPS_MARKER_RE.sub("", _STREAM_MARKER_RE.sub("", raw[:safe_end]))).lstrip()
+    clean = _strip_reasoning_traces(_STREAM_ALLCAPS_MARKER_RE.sub("", stream_marker_re().sub("", raw[:safe_end]))).lstrip()
     # A leading speaker label ("Morrigan:", "⚔ Morrigan", "**Nyx:**", "## Morrigan\n") must never
     # flash live. Strip it on EVERY call so `clean` is the SAME (stripped) string across the whole
     # stream — `already_emitted` is measured against it, so stripping only at emitted==0 mangled the
@@ -719,11 +796,11 @@ def _maybe_partial_leading_label(s: str) -> bool:
     head = s.lstrip()
     if not head or len(head) > 64:
         return False
-    sig = "[" + _ASPECT_SIGILS + "]"
+    sig = "[" + _aspect_sigils() + "]"
     # (a) opens with markdown/sigil/blockquote decoration — any decorated label could follow.
     if re.match(r"^(?:>|#{1,3}|[*_]{1,2}|" + sig + r")", head):
         return True
-    names = _ASPECT_NAMES_BASE + ("assistant",) + _known_custom_aspect_names()
+    names = _aspect_names_base() + ("assistant",) + _known_custom_aspect_names()
     low = head.lower()
     # (b) a strict PREFIX of a name still being typed ("Mor" -> Morrigan).
     for _n in names:
@@ -852,12 +929,58 @@ _REASONING_BLOCK_RE = re.compile(
 )
 
 
+_DECISION_ACTIONS = ("tool", "reason", "think", "none")
+
+
+def _strip_leading_decision_echo(t: str) -> str:
+    """Drop leading lines that echo the DECISION format ({"action":"tool","tool":"list_dir",…}).
+
+    Live on jinx-20b the final reply often opened with the decision it had just made, then the real
+    answer: '{"action":"tool",…}\\n\\nThe workspace contains: a.md, b.md'. is_junk_reply saw a reply
+    starting with "{" holding decision keys and discarded ALL of it — the answer included — so the
+    operator got "Ready. What do you need?". Only a line that parses as a decision object is removed.
+    """
+    if not t or not t.lstrip().startswith("{"):
+        return t
+    out = t.lstrip()
+    for _ in range(4):
+        line, sep, rest = out.partition("\n")
+        try:
+            obj = json.loads(line.strip())
+        except Exception:
+            break
+        if not (isinstance(obj, dict) and str(obj.get("action") or "").lower() in _DECISION_ACTIONS):
+            break
+        out = rest.lstrip() if sep else ""
+        if not out.startswith("{"):
+            break
+    return out
+
+
+# A tool call written INTO the reply. The reply is plain text and runs nothing, so the operator saw
+# "```tool\nread_file: proj/calc.py\n```" or "<tool_use>{...}</tool_use>" as if it were an action (live, Qwen4).
+_FAKE_TOOL_CALL_RE = re.compile(
+    r"```[ \t]*(?:tool|tool_code|tool_call|tool_use)[ \t]*\n.*?```[ \t]*\n?"
+    r"|<(tool_use|tool_call|function_call)\b[^>]*>.*?</\1\s*>[ \t]*\n?",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _strip_fake_tool_calls(t: str) -> str:
+    if not t or ("```" not in t and "<" not in t):
+        return t
+    out = _FAKE_TOOL_CALL_RE.sub("", t)
+    return re.sub(r"\n{3,}", "\n\n", out).strip() if out != t else t
+
+
 def _strip_reasoning_traces(t: str) -> str:
     """Remove reasoning/CoT-model thinking wrappers (Qwen-QwQ, DeepSeek-R1, gpt-oss-harmony) — the
     model's PRIVATE chain-of-thought, never meant for the user. Handles paired
     <think>/<thinking>/<reasoning>/<scratchpad>/<reflection> blocks, the OpenAI-harmony
     <|channel|>analysis…<|end|> segment + leftover control tokens, and a DANGLING unclosed leading
-    <think>… (stream cut at max_tokens before the close tag)."""
+    <think>… (stream cut at max_tokens before the close tag). Also drops an echoed decision line."""
+    t = _strip_leading_decision_echo(t)
+    t = _strip_fake_tool_calls(t)
     if not t or "<" not in t:
         return t
     t = _REASONING_BLOCK_RE.sub("", t)
@@ -924,10 +1047,10 @@ _SYSTEM_PROMPT_BLEED_RE = re.compile(
     r"|stated preferences on file"
     r"|how well you know them, not what you can do"
     # ── per-aspect "Reply as … only" anchor ──
-    r"|Reply as (?:her|him|them|only|Morrigan|Nyx|Echo|Eris|Cassandra|Lilith|Layla)\b[^.\n]*\bonly\b"
+    r"|Reply as (?:her|him|them|only|ASPECT_NAMES|Layla)\b[^.\n]*\bonly\b"
     # ── aspect persona recital: tightened to the "You are Echo —" DASH template so creative writing
     #    that says "You are Nyx, daughter of Chaos" (comma) is NOT truncated ──
-    r"|You are (?:Morrigan|Nyx|Echo|Eris|Cassandra|Lilith)\s*[–—-]"
+    r"|You are (?:ASPECT_NAMES)\s*[–—-]"
     r"|#{1,4}[ \t]*(?-i:REFERENCE)\b"
     # ── situational hardware directive (hardware_detect.hardware_hint) — a weak model parrots the
     #    injected "[Hardware: … | tier: potato] Running on constrained hardware…" tail verbatim.
@@ -944,7 +1067,7 @@ def _strip_system_prompt_bleed(t: str) -> str:
     anchor to the end, preserving the real answer that precedes it."""
     if not t:
         return t
-    m = _SYSTEM_PROMPT_BLEED_RE.search(t)
+    m = _with_aspect_names(_SYSTEM_PROMPT_BLEED_RE, _aspect_names_alt()).search(t)
     if m:
         return t[: m.start()].rstrip(" \t\n-–—*`#>").rstrip()
     return t
@@ -1041,7 +1164,7 @@ def strip_junk_from_reply(text: str, aspect_names: tuple[str, ...] = (), active_
     # Deliberation scaffold '[⚔ MORRIGAN]' / '[✦ NYX]' — a bracket CONTAINING A SIGIL. Unambiguous
     # (a sigil never appears in prose), so strip it anywhere. The trailing ':?' consumes a colon that
     # sits OUTSIDE the bracket. NOT followed by '(' so a markdown link is never touched.
-    _sigcls = "[" + _ASPECT_SIGILS + "]"
+    _sigcls = "[" + _aspect_sigils() + "]"
     t = re.sub(r"\s*\[[^\]]*" + _sigcls + r"[^\]]*\](?!\()\s*:?\s*", " ", t).strip()
     # A LEADING bracketed self-label '[Morrigan]:' / '[Layla]:' / '[Assistant]:' — ANCHORED at the reply
     # start, the bracket content is JUST a persona/role name (optionally sigil-wrapped), terminated by a
@@ -1049,7 +1172,7 @@ def strip_junk_from_reply(text: str, aspect_names: tuple[str, ...] = (), active_
     # "[echo cancellation](url)" and a mid-prose "[echo] technique" are NEVER matched — the old
     # unanchored, name-as-substring regex destroyed those (link text stripped, raw URL stranded).
     t = re.sub(
-        r"^\[[ \t]*(?:" + _sigcls + r"[ \t]*)?(?:LAYLA|ASSISTANT|MORRIGAN|NYX|ECHO|ERIS|CASSANDRA|LILITH)[ \t]*(?:" + _sigcls + r")?[ \t]*\](?!\()\s*:?\s*",
+        r"^\[[ \t]*(?:" + _sigcls + r"[ \t]*)?(?:LAYLA|ASSISTANT|" + _aspect_names_alt() + r")[ \t]*(?:" + _sigcls + r")?[ \t]*\](?!\()\s*:?\s*",
         " ", t, flags=re.IGNORECASE,
     ).strip()
     # MID-PROSE sigil-less aspect label with the colon OUTSIDE the bracket: "[Nyx]: …" / "[Nyx's
@@ -1059,7 +1182,7 @@ def strip_junk_from_reply(text: str, aspect_names: tuple[str, ...] = (), active_
     # The REQUIRED "]:" (colon immediately after the bracket) is what keeps a markdown link
     # "[echo cancellation](url)" and a bare "[echo] technique" (no colon) safe.
     t = re.sub(
-        r"\[[ \t]*(?:MORRIGAN|NYX|ECHO|ERIS|CASSANDRA|LILITH)(?:['’]s[ \t]+critique)?[ \t]*\][ \t]*:[ \t]*",
+        r"\[[ \t]*(?:" + _aspect_names_alt() + r")(?:['’]s[ \t]+critique)?[ \t]*\][ \t]*:[ \t]*",
         " ", t, flags=re.IGNORECASE,
     ).strip()
     # Generic control-marker catch-all: small models INVENT bracketed ALL-CAPS scaffold tags
@@ -1080,7 +1203,7 @@ def strip_junk_from_reply(text: str, aspect_names: tuple[str, ...] = (), active_
     # name (and echoes the user) as a fake new turn — "…journey begin. Layla. Hello." Strip a
     # dangling "<Name>." (+ optional echoed greeting) that follows sentence-ending punctuation.
     t = re.sub(
-        r"(?<=[.!?])\s+(?:Layla|Morrigan|Nyx|Echo|Eris|Cassandra|Lilith)\s*[.:]?\s*"
+        r"(?<=[.!?])\s+(?:Layla|" + _aspect_names_alt() + r")\s*[.:]?\s*"
         r"(?:hi|hey|hello|sup|yo)?\s*[.!?]?\s*$",
         "", t, flags=re.IGNORECASE,
     ).strip()
@@ -1317,7 +1440,7 @@ def active_name_set(aspect) -> set:
         if n:
             s.add(n.lower())
         else:
-            s.update(x.lower() for x in _ASPECT_NAMES_BASE)
+            s.update(x.lower() for x in _aspect_names_base())
         s.update(c.lower() for c in _known_custom_aspect_names())
     except Exception:
         pass

@@ -43,7 +43,6 @@ const _state = {
   },
   aspect: {
     current:    'morrigan',
-    available:  ['morrigan', 'nyx', 'echo', 'eris', 'cassandra', 'lilith'],
   },
   health: {
     status:       'unknown',    // 'online' | 'degraded' | 'offline'

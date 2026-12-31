@@ -48,6 +48,20 @@ def _get_scheduler():
         return None
 
 
+def _not_schedulable(tool_name: str) -> str:
+    """Why a tool may not be scheduled, or "". The job calls the tool directly, with nobody there to approve it."""
+    import runtime_safety
+    from services.tools.tool_policy import denied_tools
+
+    meta = TOOLS[tool_name]
+    if meta.get("require_approval") or meta.get("dangerous") or tool_name in runtime_safety.DANGEROUS_TOOLS:
+        return f"{tool_name} needs approval each time it runs, so it cannot be scheduled."
+    cfg = runtime_safety.load_config()
+    if tool_name in denied_tools(cfg, TOOLS):
+        return f"{tool_name} is turned off in tools_deny."
+    return ""
+
+
 def schedule_task(
     tool_name: str,
     args: dict | None = None,
@@ -66,6 +80,9 @@ def schedule_task(
         return {"ok": False, "error": "apscheduler not installed: pip install apscheduler"}
     if tool_name not in TOOLS:
         return {"ok": False, "error": f"Unknown tool: {tool_name}. Use list_tools() to see available tools."}
+    refused = _not_schedulable(tool_name)
+    if refused:
+        return {"ok": False, "reason": "not_schedulable", "error": refused}
     import uuid as _uuid
     from datetime import timedelta
 
@@ -215,8 +232,6 @@ def discord_send(content: str = "", embed: dict | None = None, webhook_url: str 
     url = webhook_url or __import__("os").environ.get("DISCORD_WEBHOOK_URL", "")
     if not url:
         try:
-            agent_dir = Path(__file__).resolve().parent.parent.parent
-            sys.path.insert(0, str(agent_dir))
             import runtime_safety
             cfg = runtime_safety.load_config()
             url = cfg.get("discord_webhook_url", "") or ""
@@ -350,8 +365,10 @@ def fabrication_assist_run(
             else:
                 subprocess_requested_but_disabled = True
 
+        # assist()'s first parameter is `user_text`; passing objective= raised TypeError on every call, so the
+        # tool had never produced a result (found by the live tool sweep).
         result = assist(
-            objective=objective,
+            objective,
             session_path=sp,
             runner=runner,
         )

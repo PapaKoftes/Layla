@@ -76,9 +76,9 @@ def test_atomic_write_config_is_atomic(tmp_path):
 def test_appearance_keys_write_without_clamp(tmp_path):
     cfgfile = tmp_path / "runtime_config.json"
     with patch.object(rs, "CONFIG_FILE", cfgfile):
-        saved = rs.save_config_keys({"ui_avatar_seed": "abc123"}, editable_only=False, clamp=False)
-        assert saved == ["ui_avatar_seed"]
-        assert json.loads(cfgfile.read_text(encoding="utf-8"))["ui_avatar_seed"] == "abc123"
+        saved = rs.save_config_keys({"ui_animation_level": "reduced"}, editable_only=False, clamp=False)
+        assert saved == ["ui_animation_level"]
+        assert json.loads(cfgfile.read_text(encoding="utf-8"))["ui_animation_level"] == "reduced"
 
 
 # ── load_config clamps a hand-edited garbage file ────────────────────────────

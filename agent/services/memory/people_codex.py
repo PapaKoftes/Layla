@@ -34,6 +34,16 @@ _CALLED_PATTERN = re.compile(
 # "@name" mention pattern (common in chat)
 _AT_PATTERN = re.compile(r"@([A-Za-z][A-Za-z0-9_]+)")
 
+def _aspect_name_set() -> frozenset:
+    """Every aspect's display name (an added aspect is not a person the operator knows)."""
+    try:
+        from services.personality.aspect_data import aspects_from_disk
+
+        return frozenset(str(a.get("name") or "") for a in aspects_from_disk() if a.get("name"))
+    except Exception:
+        return frozenset()
+
+
 # Common false positives to filter
 _FALSE_POSITIVES = frozenset({
     "Python", "Java", "JavaScript", "TypeScript", "Rust", "Docker",
@@ -44,7 +54,7 @@ _FALSE_POSITIVES = frozenset({
     "Google", "Microsoft", "Apple", "Amazon", "Facebook", "Meta",
     "Hello", "Thanks", "Please", "Sorry", "Sure", "True", "False", "None",
     "Layla", "Morrigan", "Nyx", "Echo", "Eris", "Cassandra", "Lilith",
-})
+}) | _aspect_name_set()
 
 
 def extract_people_from_text(text: str) -> list[dict[str, str]]:

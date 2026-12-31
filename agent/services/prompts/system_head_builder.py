@@ -329,7 +329,16 @@ def semantic_recall(query: str, k: int = 5, domain_boost_terms: list[str] | None
 
 
 def decompose_goal(goal: str) -> list:
-    """If objective is broad, return 2-3 sub-objectives; else return []."""
+    """If objective is broad, return 2-3 sub-objectives; else return [].
+
+    Judged on the operator's words only. The goal arrives prefixed with prompt_optimizer enrichments
+    ("[Active workspace: C:\\...]"), and that prefix alone made every workspace request — "Say hello"
+    included — longer than 80 chars, i.e. "broad": an extra ~4 s model call per turn whose sub-objectives
+    were then injected as the turn's TASK.
+    """
+    from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+    goal = strip_enrichment_prefix(goal or "")
     if not goal or len(goal.strip()) < 20:
         return []
     g = goal.lower().strip()
@@ -701,14 +710,30 @@ def _strip_bare_reference_titles(blob: str) -> str:
     return "\n".join(res).strip()
 
 
+def _knowledge_aspects(goal: str, aspect: "dict | None", cfg: dict) -> list[str]:
+    """Whose docs to prefer: the speaker's, plus every council member's when this turn seats one."""
+    ids = [str((aspect or {}).get("id") or "")]
+    if cfg.get("aspect_lanes_enabled", True) and cfg.get("aspect_council_enabled", True):
+        try:
+            import orchestrator
+            from services.personality.lanes import council
+            from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+            ids += [str(a.get("id") or "") for a in council(strip_enrichment_prefix(goal), orchestrator._load_aspects(), cfg)]
+        except Exception as _ce:
+            logger.debug("context[council_knowledge] failed: %s", _ce)
+    return [i for i in dict.fromkeys(ids) if i]
+
+
 def _resolve_knowledge_block(cfg: dict, goal: str, aspect: "dict | None", state: "dict | None",
                             _skip_expensive: bool) -> str:
     """Resolve the reference-docs ("knowledge") block for the system head.
 
-    Extracted VERBATIM from build_system_head (behavior-preserving): goal-gated Chroma knowledge RAG
-    when enabled, else the static reference docs, then strip redundant leading '# Title' banners.
-    Mutates state["cited_knowledge_sources"] exactly as the inline block did."""
+    Goal-gated vector RAG when it is enabled and warm, else keyword search over the same library
+    (layla/memory/knowledge_lexical.py). Both prefer the docs of the aspect who is speaking (and, on a
+    council, of every member). Nothing on topic -> no block. Records state["cited_knowledge_sources"]."""
     knowledge = ""
+    goal = (goal or "").split("\n\n[Tool results so far]", 1)[0]  # search for the question, not its tool output
     # Lazy: full Chroma knowledge RAG only when research/search/explain keywords
     if not _skip_expensive and cfg.get("use_chroma") and goal and needs_knowledge_rag(goal):
         try:
@@ -722,11 +747,11 @@ def _resolve_knowledge_block(cfg: dict, goal: str, aspect: "dict | None", state:
             # big model load/download; doing it here would either freeze the turn (blocking load) or, if
             # pushed to a background thread, risk a native SIGABRT when the interpreter tears down while
             # torch is still initialising off the main thread. The app warms the embedder at startup (a
-            # tracked, shutdown-joined thread); until it's warm we fall through to the static reference docs
+            # tracked, shutdown-joined thread); until it is warm we fall through to the keyword search
             # below, and RAG resumes automatically once it is. No blocking, no unmanaged threads.
             if not embedder_is_loaded():
                 chunks_with_sources = []
-                logger.debug("context[knowledge_rag] embedder not warm yet; using static reference docs this turn")
+                logger.debug("context[knowledge_rag] embedder not warm yet; using keyword search this turn")
             else:
                 _proj_domains: list[str] = []
                 try:
@@ -763,12 +788,28 @@ def _resolve_knowledge_block(cfg: dict, goal: str, aspect: "dict | None", state:
             if state is not None:
                 state["cited_knowledge_sources"] = []
 
-    if not knowledge.strip() and not _skip_expensive:
-        # Static reference docs are grounding for real work — never dump them into a phatic
-        # "hi"/"thanks" turn (that both bloats the prompt and drifts a small model off-topic).
-        knowledge = runtime_safety.load_knowledge_docs(max_bytes=cfg.get("knowledge_max_bytes", 4000)).strip()
-    else:
-        knowledge = knowledge.strip()
+    max_bytes = int(cfg.get("knowledge_max_bytes", 4000) or 0)
+    if not knowledge.strip() and not _skip_expensive and max_bytes > 0 and needs_knowledge_rag(goal):
+        # This used to paste the first few KB of whichever core doc sorted first ("API design patterns")
+        # into every turn, whatever was asked.
+        try:
+            from layla.memory.knowledge_lexical import search as _lexical_search
+
+            hits = _lexical_search(goal, k=max(1, min(4, int(cfg.get("knowledge_chunks_k", 5)))),
+                                   aspect_ids=_knowledge_aspects(goal, aspect, cfg))
+            used, parts = 0, []
+            for h in hits:
+                piece = f"(from {h['source'].rsplit('/', 1)[-1]}) {h['text']}"
+                if parts and used + len(piece) > max_bytes:
+                    break
+                parts.append(piece[:max_bytes])
+                used += len(parts[-1])
+            knowledge = "\n\n".join(parts)
+            if state is not None and parts:
+                state["cited_knowledge_sources"] = list(dict.fromkeys(h["source"] for h in hits[: len(parts)]))
+        except Exception as _kle:
+            logger.debug("context[knowledge_lexical] failed: %s", _kle)
+    knowledge = knowledge.strip()
 
     # A curated doc's redundant leading '# Title' (banner already names it) is a bare header the model
     # imitates; strip it from the reference blob before it is injected. Covers both the RAG and static
@@ -833,6 +874,18 @@ def _build_personality(aspect: "dict | None", goal: str, cfg: dict, persona_focu
     _expertise_block = build_expertise_domain_block(aspect)
     if _expertise_block:
         personality += "\n\n" + _expertise_block
+    # The aspect's lane: fields she owns, her school, background and evidence standard, and who owns the rest
+    # (services/personality/lanes.py).
+    if aspect and bool(cfg.get("aspect_lanes_enabled", True)):
+        try:
+            import orchestrator as _orch
+            from services.personality.lanes import head_block as _lane_head
+
+            _lane_txt = _lane_head(aspect, _orch._load_aspects())
+            if _lane_txt:
+                personality += "\n\n" + _lane_txt
+        except Exception as _le:
+            logger.debug("lane head block skipped: %s", _le)
 
     if bool(cfg.get("voice_adjustment_inject_enabled", False)):
         try:
@@ -1058,8 +1111,8 @@ def _gather_workspace_context(goal: str, cfg: dict, workspace_root: str, packed_
     except Exception as _e:
         logger.debug("context[project_context] failed: %s", _e)
 
-    if sub_goals:
-        workspace_context_parts.append("Sub-objectives for this run: " + "; ".join(sub_goals[:3]))
+    # Sub-objectives are NOT repeated here: the TASK section (current_goal) carries them. This duplicate sat
+    # mid-head and changed every turn, so everything after it was re-processed instead of reused.
     # BL-241 world model — situational awareness (current project/blockers, repo index, machine,
     # mode) belongs in the agent_state section (its own budget) so it isn't first-to-truncate at
     # the tail of system_instructions. Was an inert GET /world nobody read. Skipped on phatic turns.
@@ -1238,6 +1291,10 @@ def build_system_head(
     This is the main entry point, extracted from agent_loop._build_system_head.
     """
     cfg = runtime_safety.load_config()
+    # The lane/council directive is a reply contract; retrieval and turn classification want the question.
+    from services.personality.lanes import split_directive as _split_directive
+
+    goal = _split_directive(goal)[0]
     _skip_expensive = is_lightweight_chat_turn(goal, reasoning_mode)
     identity = runtime_safety.load_identity().strip()
     # Function-local (module-level would be a circular import with prompt_builder). Needed for the

@@ -1,7 +1,7 @@
 ---
 priority: support
 domain: embedded
-aspect: morrigan
+aspect: brigid
 summary: UART, I2C, SPI, and CAN — when to use, wiring, addresses/pull-ups/modes/CS, speeds, and debugging.
 ---
 

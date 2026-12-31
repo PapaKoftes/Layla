@@ -160,6 +160,7 @@ export async function laylaVoicePreview() {
     eris: 'Oh this is going to be fun!',
     cassandra: 'I see seventeen failure modes. Want the list?',
     lilith: 'Power has a price. Are you certain?',
+    brigid: 'Measure it twice. Then we cut.',
   };
   const text = samples[asp] || samples.morrigan;
   try {

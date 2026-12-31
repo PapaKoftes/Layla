@@ -86,7 +86,24 @@ FEATURE_MANIFEST = [
     #   • ui_decision_trace — surfaced by the Background-tasks panel, not a standalone feature.
 ]
 
-_ALL_ASPECTS = ["morrigan", "nyx", "echo", "eris", "cassandra", "lilith"]
+def _builtin_aspect_ids() -> list[str]:
+    """Every aspect in personalities/*.json (pure file read; this module does no other I/O)."""
+    import json as _json
+    from pathlib import Path as _P
+
+    rows = []
+    for f in (_P(__file__).resolve().parent.parent.parent / "personalities").glob("*.json"):
+        try:
+            d = _json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if d.get("id"):
+            o = d.get("order")
+            rows.append((o if isinstance(o, (int, float)) else 1e9, str(d["id"])))
+    return [aid for _, aid in sorted(rows)]
+
+
+_ALL_ASPECTS = _builtin_aspect_ids()
 
 # Use-case profiles: what you want Layla for → a curated startup default.
 PROFILES = [
@@ -94,12 +111,14 @@ PROFILES = [
      "features": ["initiative"], "aspects": _ALL_ASPECTS,
      "defaults": {"observation_mode_enabled": True}},
     {"id": "coding", "label": "Coding partner", "desc": "Repo-aware coding, diff-edits, IDE bridge.",
-     "features": ["mcp"], "aspects": ["nyx", "morrigan"],
+     "features": ["mcp"], "aspects": ["nyx", "morrigan", "cassandra"],
      "defaults": {"tool_first_enforcement_enabled": True, "tool_routing_enabled": True}},
     {"id": "language", "label": "Language learning", "desc": "German lessons, corrections, flashcards.",
      "features": ["voice"], "aspects": ["cassandra", "echo"], "defaults": {}},
     {"id": "research", "label": "Research", "desc": "Missions, knowledge base, web + deep research.",
-     "features": ["search_elastic"], "aspects": ["cassandra", "echo"], "defaults": {}},
+     "features": ["search_elastic"], "aspects": ["nyx", "cassandra"], "defaults": {}},
+    {"id": "maker", "label": "Maker / fabrication", "desc": "CNC, CAD/CAM, electronics, robotics — Brigid's lane.",
+     "features": [], "aspects": ["brigid", "morrigan"], "defaults": {}},
     # SECURITY: "everything" deliberately EXCLUDES `remote` — remote access exposes the
     # app to the network, so it must always be a separate, explicit opt-in (with its own
     # warning), never a side effect of picking a broad profile. Users enable it via the

@@ -16,6 +16,7 @@ from __future__ import annotations
 import io
 import logging
 import threading
+from pathlib import Path
 
 logger = logging.getLogger("layla.tts")
 
@@ -191,6 +192,36 @@ def _get_tts():
     return _tts_engine
 
 
+_PYTTSX3_TIMEOUT_S = 60
+
+
+def _pyttsx3_in_subprocess(text: str) -> bytes | None:
+    """Synthesize with pyttsx3 in a fresh process (see pyttsx3_worker.py); killed after a timeout.
+
+    The shared in-process engine hung forever on the server (SAPI runAndWait from a different worker thread
+    than the one that created it), freezing /voice/speak and holding that worker thread.
+    """
+    import subprocess
+    import sys
+    import tempfile
+
+    worker = Path(__file__).with_name("pyttsx3_worker.py")
+    with tempfile.TemporaryDirectory(prefix="layla_tts_") as d:
+        src, out = Path(d) / "in.txt", Path(d) / "out.wav"
+        src.write_text(text, encoding="utf-8")
+        try:
+            proc = subprocess.run([sys.executable, str(worker), str(src), str(out)], capture_output=True,
+                                  timeout=_PYTTSX3_TIMEOUT_S, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired:
+            logger.warning("TTS: pyttsx3 synthesis timed out after %ss", _PYTTSX3_TIMEOUT_S)
+            return None
+        if proc.returncode != 0 or not out.is_file():
+            logger.warning("TTS: pyttsx3 worker failed (rc=%s): %s", proc.returncode,
+                           (proc.stderr or b"").decode("utf-8", "replace")[-300:])
+            return None
+        return out.read_bytes()
+
+
 def speak_to_bytes(text: str, speed_override: float | None = None) -> bytes | None:
     """
     Convert text to speech. Returns WAV bytes, or None on failure.
@@ -217,21 +248,7 @@ def speak_to_bytes(text: str, speed_override: float | None = None) -> bytes | No
             return buf.getvalue()
 
         elif _tts_type == "pyttsx3":
-            # pyttsx3 can save to file; use a temp file
-            import os
-            import tempfile
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-                fname = f.name
-            try:
-                engine.save_to_file(text, fname)
-                engine.runAndWait()
-                with open(fname, "rb") as f:
-                    return f.read()
-            finally:
-                try:
-                    os.unlink(fname)
-                except Exception:
-                    pass
+            return _pyttsx3_in_subprocess(text)
 
     except Exception as e:
         logger.warning("TTS synthesis failed: %s", e)

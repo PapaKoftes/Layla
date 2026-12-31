@@ -62,7 +62,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from agent_loop import _is_junk_reply, _quick_reply_for_trivial_turn, autonomous_run, stream_reason
@@ -286,6 +286,16 @@ async def lifespan(app: FastAPI):
                         pass
     except Exception:
         pass
+
+    # ── Subsystem: managed model server (Basalt / llama-server) ──────────────
+    # Started before anything asks the model; loads in the background (progress in /health).
+    if cfg.get("model_server_enabled"):
+        try:
+            from services.llm import model_server as _model_server
+
+            _model_server.start(cfg)
+        except Exception as e:
+            logger.error("model server start failed: %s", e)
 
     # ── Subsystem: LLM pre-warm ───────────────────────────────────────────────
     if cfg.get("llm_prewarm_enabled", True):
@@ -615,6 +625,12 @@ async def lifespan(app: FastAPI):
     # Shutdown
     # P1-6: signal background threads to stop and join them
     _shutdown_event.set()
+    try:
+        from services.llm import model_server as _model_server_stop
+
+        _model_server_stop.stop()  # only an engine Layla started; an adopted one keeps running
+    except Exception as _mss_err:
+        logger.debug("model server stop failed: %s", _mss_err)
 
     # ── Clean Discord bot shutdown ────────────────────────────────────────────
     # The bot runs in its own event loop on a dedicated thread.  We schedule
@@ -1179,8 +1195,21 @@ def serve_values_md():
 
 
 _UI_DIR = (AGENT_DIR / "ui").resolve()
+
+
+class _RevalidatedStaticFiles(StaticFiles):
+    """UI assets: always revalidate (ETag -> cheap 304). They were sent with no Cache-Control, so browsers
+    cached them heuristically and kept running OLD css/js after an update while index.html (no-store) was
+    new — live: a fixed stylesheet still rendered the old layout until the browser cache expired."""
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 if _UI_DIR.is_dir():
-    app.mount("/layla-ui", StaticFiles(directory=str(_UI_DIR)), name="layla_ui_assets")
+    app.mount("/layla-ui", _RevalidatedStaticFiles(directory=str(_UI_DIR)), name="layla_ui_assets")
 
 
 @app.get("/sw.js", include_in_schema=False)
@@ -1429,7 +1458,14 @@ async def remote_rate_limit_middleware(request: Request, call_next):
 @app.middleware("http")
 async def trace_id_middleware(request: Request, call_next):
     """Optional: add X-Trace-Id to responses for debugging. Propagate from request or generate new."""
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except RuntimeError as e:
+        # The browser left before the reply started (a font still loading as the page closes). This is the outermost
+        # middleware, so it is the one place to end such a request without logging a server error.
+        if str(e) == "No response returned." and await request.is_disconnected():
+            return Response(status_code=499)
+        raise
     try:
         import runtime_safety
         cfg = runtime_safety.load_config()

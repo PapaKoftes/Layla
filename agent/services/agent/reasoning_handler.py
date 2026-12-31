@@ -15,6 +15,15 @@ from services.agent.turn import record_step
 logger = logging.getLogger(__name__)
 
 
+# The reply is the end of the turn - streamed or not, no tool runs after it. Live (Qwen4), after a failed or partial
+# step the reply announced the next action ("Let me target it directly.", "Validation passed. Executing now.") and
+# the run ended there, so the operator was told something would happen that never did.
+_REPLY_ENDS_TURN = (
+    "\n\n[This reply ends the turn: no more tools run after it. Report what the results above show. If something"
+    " is still undone, say what and why; do not say you are about to do it.]"
+)
+
+
 def handle_reasoning_intent(
     state: dict,
     run_params: dict,
@@ -46,6 +55,39 @@ def handle_reasoning_intent(
 
     # Use run_completion through agent_loop's namespace so tests can monkeypatch it.
     run_completion = _al.run_completion
+
+    # The reply answers what the OPERATOR asked. decision_loop rebinds `goal` to the model's
+    # revised_objective; live on jinx-20b that "objective" was "I have enough context to answer.", which
+    # became the prompt's "User:" line — so the reply answered its own note instead of the question
+    # ("Say hello" -> "Probe_token.txt exists."; "what sentence did I ask you to remember?" -> a quoted
+    # prompt line). A reframed objective may steer the tool loop; it never replaces the operator's words.
+    # The tool results travel WITH the question: replacing `goal` wholesale also dropped decision_loop's
+    # "[Tool results so far]" block, leaving only the system head's pinned LAST step — so a successful
+    # read_file followed by anything (live: a blocked duplicate read) was invisible to the reply, which then
+    # answered "What is the secret token?" from an unrelated memory ("teal-745e").
+    _operator = (state.get("original_goal") or "").strip()
+    if _operator:
+        goal = _operator
+        _steps = state.get("steps") or []
+        if any(isinstance(s, dict) and s.get("action") not in (None, "", "reason", "think", "none", "pre_read_probe")
+               for s in _steps):
+            goal = _operator + "\n\n[Tool results so far]:\n" + _al._format_steps(_steps) + _REPLY_ENDS_TURN
+        # Lanes (services/personality/lanes.py): a council for a judgement call across fields, or the out-of-lane
+        # contract when the operator's chosen aspect is asked about another aspect's field. In the goal, so the
+        # streamed reply (the UI's path) gets it too.
+        try:
+            from services.personality.lanes import route_for_turn
+            from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+            _route = route_for_turn(run_params.get("active_aspect"), strip_enrichment_prefix(_operator),
+                                    orchestrator._load_aspects(), run_params.get("cfg") or {})
+            state["lane_route"] = {
+                "council": [m.get("id") for m in _route["council"]],
+                "out_of_lane_owner": (_route["out_of_lane"] or {}).get("id"),
+            }
+            goal += _route["directive"]
+        except Exception as _lane_e:
+            logger.debug("lane route skipped: %s", _lane_e)
 
     active_aspect = run_params["active_aspect"]
     cfg = run_params["cfg"]
@@ -335,7 +377,19 @@ def handle_reasoning_intent(
     # ------------------------------------------------------------------
     # Output polish
     # ------------------------------------------------------------------
+    try:
+        from services.agent.step_formatting import replace_tool_result_echo
+
+        text = replace_tool_result_echo(text, state.get("steps") or [])
+    except Exception as _echo_exc:
+        logger.debug("tool-result echo check skipped: %s", _echo_exc)
     text = _polish_output(text, cfg)
+
+    # After the title tag above is parsed: that pattern only matches at the end of the text.
+    if not refused and not deliberate:
+        from services.agent.self_review import correction
+
+        text += correction(goal, text, cfg)
 
     # ------------------------------------------------------------------
     # Context attribution (default on) — attribute the reply to the memory it drew on, so the UI

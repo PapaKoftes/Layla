@@ -63,11 +63,26 @@ def run_tool_guards(
                     "(tools_profile / tools_allow / tools_deny / intent filter)."
                 ),
             }
+            from services.tools.aspect_locks import lock_refusal
+
+            _tpd = lock_refusal(intent, state, cfg) or _tpd
             record_step(state, {"action": intent, "result": _tpd})
             log_tool_outcome_fn(intent, _tpd)
             state["last_tool_used"] = intent
             goal = state["original_goal"] + "\n\n[Tool results so far]:\n" + format_steps_fn(state["steps"])
             return True, goal
+
+    if intent == "schedule_task":
+        from services.tools.aspect_locks import lock_refusal
+
+        # Scheduling a tool is using it: the lock is on the tool that will run.
+        _lk = lock_refusal(str(((decision or {}).get("args") or {}).get("tool_name") or ""), state, cfg)
+        if _lk:
+            state["blocked_calls"] = state.get("blocked_calls", 0) + 1
+            record_step(state, {"action": intent, "result": _lk})
+            log_tool_outcome_fn(intent, _lk)
+            state["last_tool_used"] = intent
+            return True, state["original_goal"] + "\n\n[Tool results so far]:\n" + format_steps_fn(state["steps"])
 
     if intent not in ("reason", "finish", "wakeup") and intent in valid_tools:
         try:
@@ -119,7 +134,10 @@ def run_tool_guards(
                 _tdup = {
                     "ok": False,
                     "reason": "tool_loop_detected",
-                    "message": "Exact duplicate tool invocation blocked for this run.",
+                    # Say what to do instead: live (Qwen4), a bare "blocked" made the model re-issue the same read
+                    # six more times before acting on the content it already had.
+                    "message": (f"Exact duplicate: {intent} already ran with these args this run. Its result is "
+                                "above in Tool results; use it and take the next step instead of repeating the call."),
                 }
                 record_step(state, {"action": intent, "result": _tdup})
                 log_tool_outcome_fn(intent, _tdup)

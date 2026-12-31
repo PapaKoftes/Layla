@@ -1,7 +1,7 @@
 {
   "id": "embedded",
   "title": "Arduino & Embedded",
-  "aspect": "morrigan",
+  "aspect": "brigid",
   "summary": "Microcontrollers, GPIO/ADC/PWM/interrupts, sensors, motors, I2C/SPI/UART, robotics, debugging.",
   "docs": [
     {

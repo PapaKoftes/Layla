@@ -70,7 +70,9 @@ def _clean_title(raw: str) -> str:
     # does NOT nuke a label-only string (its "never nuke the whole reply" guard is right for REPLIES,
     # wrong for TITLES), so it survived to here as "Morrigan". Collapse it to "" so the caller keeps
     # the extractive title instead of showing the aspect name in the rail.
-    if t and re.fullmatch(r"(?:Layla|Morrigan|Nyx|Echo|Eris|Cassandra|Lilith)", t, re.IGNORECASE):
+    from services.agent.response_builder import _aspect_names_base
+
+    if t and t.lower() in {n.lower() for n in _aspect_names_base()}:
         return ""
     # …and a bare CUSTOM aspect name too — the label DETECTOR (_strip_leading_speaker_label) already
     # knows custom names, but this collapse was hardcoded to the built-ins, so "Nova:" leaked as the

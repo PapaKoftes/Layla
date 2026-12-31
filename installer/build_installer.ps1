@@ -82,7 +82,7 @@ try {
     $dirty | ForEach-Object { Write-Warning "    $_" }
   }
   # knowledge/ (the RAG knowledge base + packs) and personality.json live at the REPO ROOT and the app
-  # reads them from REPO_ROOT at runtime (main.py knowledge indexing, runtime_safety load_knowledge_docs /
+  # reads them from REPO_ROOT at runtime (main.py knowledge indexing, knowledge_lexical search, runtime_safety
   # load_personality). They MUST ship, or every installed user gets Layla with no knowledge base and no
   # personality - silently. (They were omitted before: the archive only listed agent + personalities.)
   $archive = Join-Path ([System.IO.Path]::GetTempPath()) "layla-payload-$PID.tar"

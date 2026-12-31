@@ -26,6 +26,12 @@ from __future__ import annotations
 
 from services.infrastructure.hardware_detect import detect_hardware, get_recommended_settings
 
+# Probed once per process: the answer cannot change without a restart (a new llama-cpp build needs one),
+# and load_config re-applies auto-tune every time its cache expires. The first native call loads all of
+# llama.cpp's backend libraries; on GitHub's Windows runners that sometimes exceeded the 120s per-test
+# timeout (4 of 6 nightly master runs failed in load_config -> _gpu_offload_available).
+_GPU_OFFLOAD: bool | None = None
+
 
 def _gpu_offload_available() -> bool:
     """True only if a GPU is present AND the installed llama-cpp build can offload to it.
@@ -35,12 +41,15 @@ def _gpu_offload_available() -> bool:
     so a GPU box running a CPU-only build is (correctly, safely) treated as a CPU box until
     the GPU build is installed.
     """
-    try:
-        import llama_cpp
-        fn = getattr(llama_cpp, "llama_supports_gpu_offload", None)
-        return bool(fn()) if callable(fn) else False
-    except Exception:
-        return False
+    global _GPU_OFFLOAD
+    if _GPU_OFFLOAD is None:
+        try:
+            import llama_cpp
+            fn = getattr(llama_cpp, "llama_supports_gpu_offload", None)
+            _GPU_OFFLOAD = bool(fn()) if callable(fn) else False
+        except Exception:
+            _GPU_OFFLOAD = False
+    return _GPU_OFFLOAD
 
 # Keys the suite owns. A user value only wins if the key is listed in
 # `auto_tune_locked_keys` (or auto_tune is disabled). Everything else is derived.
@@ -53,7 +62,7 @@ PROFILE_KEYS = {
     "performance_mode", "system_head_budget_ratio",
     "repo_cognition_inject_enabled", "repo_cognition_max_chars",
     "project_memory_inject_max_chars", "hyde_enabled",
-    "enable_self_reflection", "multi_agent_orchestration_enabled",
+    "multi_agent_orchestration_enabled",
     "output_quality_gate_enabled", "completion_max_tokens",
     "max_runtime_seconds", "chat_light_max_runtime_seconds",
     "llm_timeout_seconds", "llm_local_timeout_seconds",
@@ -112,7 +121,6 @@ _PIPELINE: dict[str, dict] = {
         "repo_cognition_max_chars": 1500,
         "project_memory_inject_max_chars": 700,
         "hyde_enabled": False,                   # skips an extra retrieval LLM call
-        "enable_self_reflection": False,         # skips an extra LLM call
         "multi_agent_orchestration_enabled": False,
         "output_quality_gate_enabled": False,
         # 320 (up from 256): auto-tune is AUTHORITATIVE for this key, so the config_schema potato preset
@@ -132,7 +140,6 @@ _PIPELINE: dict[str, dict] = {
         "repo_cognition_max_chars": 2500,
         "project_memory_inject_max_chars": 1500,
         "hyde_enabled": False,
-        "enable_self_reflection": False,
         "multi_agent_orchestration_enabled": False,
         "output_quality_gate_enabled": True,
         "completion_max_tokens": 384,
@@ -147,7 +154,6 @@ _PIPELINE: dict[str, dict] = {
         "repo_cognition_max_chars": 4000,
         "project_memory_inject_max_chars": 3000,
         "hyde_enabled": False,
-        "enable_self_reflection": True,
         "multi_agent_orchestration_enabled": False,
         "output_quality_gate_enabled": True,
         "completion_max_tokens": 512,
@@ -162,7 +168,6 @@ _PIPELINE: dict[str, dict] = {
         "repo_cognition_max_chars": 6000,
         "project_memory_inject_max_chars": 4000,
         "hyde_enabled": True,
-        "enable_self_reflection": True,
         "multi_agent_orchestration_enabled": False,
         "output_quality_gate_enabled": True,
         "completion_max_tokens": 512,
@@ -177,7 +182,6 @@ _PIPELINE: dict[str, dict] = {
         "repo_cognition_max_chars": 8000,
         "project_memory_inject_max_chars": 5000,
         "hyde_enabled": True,
-        "enable_self_reflection": True,
         "multi_agent_orchestration_enabled": True,
         "output_quality_gate_enabled": True,
         "completion_max_tokens": 768,
@@ -192,7 +196,6 @@ _PIPELINE: dict[str, dict] = {
         "repo_cognition_max_chars": 12000,
         "project_memory_inject_max_chars": 8000,
         "hyde_enabled": True,
-        "enable_self_reflection": True,
         "multi_agent_orchestration_enabled": True,
         "output_quality_gate_enabled": True,
         "completion_max_tokens": 1024,

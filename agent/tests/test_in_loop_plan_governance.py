@@ -53,6 +53,7 @@ def test_in_loop_execute_plan_passes_governance_when_enabled(monkeypatch, _patch
         d["in_loop_plan_default_max_retries"] = 2
         d["planning_strict_mode"] = True
         d["engineering_pipeline_enabled"] = False
+        d["performance_mode"] = "high"  # a weak machine (tests never probe the GPU) switches planning off
         d["max_runtime_seconds"] = max(int(d.get("max_runtime_seconds", 900) or 900), 180)
         d["max_tool_calls"] = max(int(d.get("max_tool_calls", 5) or 5), 12)
         return d
@@ -121,6 +122,7 @@ def test_in_loop_execute_plan_nested_plan_approved_false_when_read_only(monkeypa
         d["in_loop_plan_default_max_retries"] = 1
         d["planning_strict_mode"] = True
         d["engineering_pipeline_enabled"] = False
+        d["performance_mode"] = "high"  # a weak machine (tests never probe the GPU) switches planning off
         d["max_runtime_seconds"] = max(int(d.get("max_runtime_seconds", 900) or 900), 180)
         d["max_tool_calls"] = max(int(d.get("max_tool_calls", 5) or 5), 12)
         return d
@@ -176,6 +178,7 @@ def test_in_loop_execute_plan_legacy_no_step_governance_when_disabled(monkeypatc
         d = dict(_orig_load())
         d["in_loop_plan_governance_enabled"] = False
         d["engineering_pipeline_enabled"] = False
+        d["performance_mode"] = "high"  # a weak machine (tests never probe the GPU) switches planning off
         d["max_runtime_seconds"] = max(int(d.get("max_runtime_seconds", 900) or 900), 180)
         d["max_tool_calls"] = max(int(d.get("max_tool_calls", 5) or 5), 12)
         return d
@@ -192,7 +195,7 @@ def test_in_loop_execute_plan_legacy_no_step_governance_when_disabled(monkeypatc
     monkeypatch.setattr("services.planning.planner.execute_plan_with_optional_graph", fake_execute_plan)
 
     out = agent_loop.autonomous_run(
-        "build something substantial with multiple phases " + ("z" * 80),
+        "refactor the module in several phases " + ("z" * 80),
         workspace_root=str(AGENT_DIR),
         allow_write=False,
         allow_run=False,

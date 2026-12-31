@@ -244,7 +244,9 @@ def _active_name_set(result_or_aspect) -> set:
             # speaker, so fall back to STRIP-ALL by including every built-in name — matching the
             # live-stream (active_names=None) behavior so the done frame doesn't re-introduce a label
             # the stream already stripped.
-            s.update({"morrigan", "nyx", "echo", "eris", "cassandra", "lilith"})
+            from services.personality.aspect_data import aspect_names as _an
+
+            s.update(n.lower() for n in _an())
         from services.agent.response_builder import _known_custom_aspect_names
         s.update(c.lower() for c in _known_custom_aspect_names())
     except Exception:
@@ -856,7 +858,6 @@ async def agent(req: AgentRequest, request: Request):
                                 aspect_id=aspect_id,
                                 show_thinking=show_thinking,
                                 model_override=model_override or None,
-                                skip_self_reflection=True,
                                 reasoning_mode_override="light",
                                 persona_focus=persona_focus or "",
                                 # This branch is reached only for a self-contained question with no
@@ -1226,7 +1227,6 @@ async def agent(req: AgentRequest, request: Request):
                                 aspect_id=aspect_id,
                                 show_thinking=show_thinking,
                                 model_override=model_override or None,
-                                skip_self_reflection=(result.get("reasoning_mode") or "light") in ("none", "light"),
                                 reasoning_mode_override=result.get("reasoning_mode_for_stream"),
                                 precomputed_recall=result.get("precomputed_recall_for_stream"),
                                 persona_focus=result.get("persona_focus_for_stream") or "",
@@ -1301,7 +1301,10 @@ async def agent(req: AgentRequest, request: Request):
                     # content is blank, and TTS would then speak it. Give this branch the same
                     # standby the fast path uses so done.content is always non-empty and clean.
                     if not (text or "").strip():
-                        text = "Sorry — I couldn't generate a response just then. Please try again."
+                        from services.agent.turn import tool_result_fallback
+                        text = tool_result_fallback(result.get("steps")) or "Sorry — I couldn't generate a response just then. Please try again."
+                    from services.agent.turn import with_write_honesty
+                    text = with_write_honesty(text, goal or result.get("original_goal") or "", result.get("steps"))
                     text, _st_blocked = _apply_output_floor(text, cfg)  # safety floor (parity w/ non-stream)
                     result["reasoning_tree_summary"] = _build_reasoning_tree_summary(result)
                     # THE streamed done-frame. `result["status"]` is "stream_pending" here — the
@@ -1534,8 +1537,9 @@ async def agent(req: AgentRequest, request: Request):
         response_text = "I couldn't understand the request. Please rephrase."
     elif not response_text:
         # When the raw output was all-echo (model echoed system prompt sections), it was
-        # stripped to empty. Return a neutral standby rather than a confusing error.
-        response_text = "Ready. What do you need?"
+        # stripped to empty. Show what a tool actually returned if that renders cleanly, else a neutral standby.
+        from services.agent.turn import tool_result_fallback
+        response_text = tool_result_fallback(result.get("steps")) or "Ready. What do you need?"
 
     if result.get("status") == "finished":
         try:
@@ -1545,6 +1549,8 @@ async def agent(req: AgentRequest, request: Request):
         except Exception:
             cfg = {}
         response_text = polish_output(response_text, cfg)
+    from services.agent.turn import with_write_honesty
+    response_text = with_write_honesty(response_text, goal or result.get("original_goal") or "", result.get("steps"))
     result["reasoning_tree_summary"] = _build_reasoning_tree_summary(result)
 
     # Post-model safety floor (symmetric with check_input): a Tier-1/Tier-2 payload the

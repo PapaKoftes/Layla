@@ -42,6 +42,25 @@ def get_tools_for_goal(
     tools_registry: dict,
     valid_tools_all: frozenset,
 ) -> frozenset:
+    """Tool names for this turn, minus those switched off or locked to other aspects (also when routing failed and all
+    are offered). Subtracted last: the steps before it add the basic tools back."""
+    import runtime_safety
+    from services.tools.aspect_locks import locked_tools
+
+    names = _route_tools_for_goal(goal, context=context, workspace_root=workspace_root, state=state,
+                                  tools_registry=tools_registry, valid_tools_all=valid_tools_all)
+    return names - locked_tools(str((state or {}).get("aspect") or ""), tools_registry, runtime_safety.load_config()).keys()
+
+
+def _route_tools_for_goal(
+    goal: str,
+    *,
+    context: str = "",
+    workspace_root: str = "",
+    state: dict | None = None,
+    tools_registry: dict,
+    valid_tools_all: frozenset,
+) -> frozenset:
     """
     Return tool names for this turn.  Applies the optional tool_policy
     (profile, tools_allow/deny, groups) then intent-based subset when
@@ -58,13 +77,28 @@ def get_tools_for_goal(
         )
 
         skip_intent = not cfg.get("tool_routing_enabled", True)
+        # Route on what the OPERATOR asked, never on the decision goal. decision_loop appends
+        # "[Retrieval context]" (memories, reflections) to the goal; that pushed a 88-char "Create a file …"
+        # past classify_task's 400-char "reasoning" threshold, whose deterministic route is read-only — so
+        # a write request was never offered write_file, and the more Layla remembered the worse it got.
+        route_goal = goal
+        if isinstance(state, dict):
+            _orig = (state.get("original_goal") or "").strip()
+            if _orig and (goal or "").startswith(_orig):
+                route_goal = _orig
+        # ...and never on the "[Active workspace: <path>]" line prompt_optimizer puts in front: live, a workspace
+        # under ".../data_x/sandbox" routed "Create a file named w.txt ..." to the data-analysis family (read_csv,
+        # sql_query) with no write_file, so the write was never offered. Paths are not the operator's words.
+        from services.prompts.prompt_optimizer import strip_enrichment_prefix
+
+        route_goal = strip_enrichment_prefix(route_goal) or route_goal
         rd = None
         if state is not None and isinstance(state, dict):
             existing = state.get("route_decision")
-            if isinstance(existing, dict) and (state.get("original_goal") or state.get("goal")) == goal:
+            if isinstance(existing, dict) and (state.get("original_goal") or state.get("goal")) == route_goal:
                 rd = existing
         if rd is None:
-            rd = route_intent(goal, context=context, workspace_root=workspace_root)
+            rd = route_intent(route_goal, context=context, workspace_root=workspace_root)
             if state is not None and isinstance(state, dict):
                 state["route_decision"] = rd.to_dict()
         else:
@@ -82,12 +116,26 @@ def get_tools_for_goal(
         try:
             from services.tools.toolchain_graph import deterministic_toolchain_route
 
-            route = deterministic_toolchain_route(goal or "")
+            route = deterministic_toolchain_route(route_goal or "")
             allowed = set(route.get("allowed_tools") or [])
             if allowed:
                 names = (names & allowed) | {"reason", "read_file", "list_dir", "search_memories", "save_note"}
         except Exception as e:
             logger.warning("deterministic_toolchain_route failed: %s", e)
+        # The tools the operator's own words point at are never narrowed away. Live sweep (Qwen4, 2026-12-15):
+        # 94 of 196 plain requests ("Parse the G-code in part.nc", "Search arXiv for ...") were never OFFERED the
+        # tool they named - the task-type list for "research" has no search tool and the category filter drops
+        # every CAM tool from a "coding" request - so the model could only read files or answer from memory.
+        # The tools policy (profile / allow / deny) still applies; feature gates, missing deps and approval below.
+        if cfg.get("tool_routing_enabled", True):
+            try:
+                from layla.tools.registry import tool_recommend
+
+                _policy = resolve_effective_tools_for_route(cfg, rd, goal, tools_registry, skip_intent_filter=True)
+                _named = [r.get("tool") for r in (tool_recommend(route_goal).get("recommendations") or [])[:3]]
+                names |= {t for t in _named if t in _policy}
+            except Exception as e:
+                logger.debug("named-tool offer failed: %s", e)
         # Visibility cap (default 15) when routing narrows by intent.
         try:
             cap = int(cfg.get("tool_visibility_cap", 15) or 15)
@@ -98,7 +146,7 @@ def get_tools_for_goal(
             try:
                 from layla.tools.registry import tool_recommend
 
-                rec = tool_recommend(goal)
+                rec = tool_recommend(route_goal)
                 top_n = max(1, cap - 5)
                 top = [
                     r.get("tool")
@@ -110,6 +158,18 @@ def get_tools_for_goal(
                 logger.debug("tool_recommend visibility cap failed: %s", e, exc_info=True)
                 top_n = max(1, cap - 5)
                 names = set(list(names)[:top_n]) | {"reason", "read_file", "list_dir", "search_memories", "save_note"}
+        # A plan step names its tools, and agent_safety denies every other one. Offer exactly those: live, step
+        # "Create plan_probe_X.txt ..." (tools ["write_file"]) was routed without write_file, the model chose
+        # read_file, the allowlist denied it, and the step failed. allow_write + the approval gate still apply.
+        _step_al = None
+        try:
+            from services.tools.tool_allowlist_context import get_plan_step_tool_allowlist
+
+            _step_al = get_plan_step_tool_allowlist()
+            if _step_al:
+                names = {t for t in _step_al if t in tools_registry} | {"reason"}
+        except Exception as e:
+            logger.debug("plan step allowlist offer failed: %s", e)
         # BL-205: drop tools whose gating `feature` is disabled, so the model never
         # sees (or wastes prompt tokens on, or picks) a tool that would only refuse at
         # call-time. Fail-open — any resolution error leaves the set untouched.
@@ -118,10 +178,54 @@ def get_tools_for_goal(
         # cannot work either, and offering it is worse than wasting tokens — it is what makes
         # her answer "yes, I can search the web" when every search backend is absent.
         names = _drop_missing_dependency_tools(names, tools_registry)
+        # An explicit "run this command" with running allowed must be able to run it. Live: "Run the shell
+        # command: git --version" routed to the git tool family only (no shell), so the forced shell call could
+        # not fire and the model used git_status instead. Policy caps + the approval gate still apply.
+        if isinstance(state, dict) and (state.get("_allow_run") or state.get("allow_run")) and "shell" in tools_registry and not _step_al:
+            from services.agent.forced_tool import wants_command_run
+
+            if wants_command_run(route_goal):
+                names.add("shell")
+        # Same for "change this file": live (Qwen4, 2026-12-12) "In cfg_X.txt change the color from blue to green"
+        # got the visibility cap's read-only picks (no write_file, no replace_in_file), so the model re-read the
+        # file 8 times until the loop guard fired, in every benchmark round. The approval gate still applies.
+        if isinstance(state, dict) and (state.get("_allow_write") or state.get("allow_write")) and not _step_al:
+            from services.agent.forced_tool import wants_file_edit
+
+            if wants_file_edit(route_goal, workspace_root or state.get("workspace_root") or ""):
+                names |= {t for t in ("replace_in_file", "write_file") if t in tools_registry}
         return frozenset(names)
     except Exception as e:
         logger.warning("_get_tools_for_goal failed, returning all tools: %s", e)
         return valid_tools_all
+
+
+def _forced_tool_for(state: dict, goal: str, valid_tools: frozenset) -> str | None:
+    """The one tool this turn's operator words require first (forced_tool.py), for the local and remote paths."""
+    _force = None
+    try:
+        from services.agent.forced_tool import forced_first_tool
+
+        _force = forced_first_tool(
+            (state.get("original_goal") or goal or ""),
+            allow_write=bool(state.get("_allow_write")),
+            allow_run=bool(state.get("_allow_run")),
+            valid_tools=valid_tools,
+            steps=state.get("steps"),
+            workspace_root=state.get("workspace_root") or "",
+        )
+    except Exception as _fexc:
+        logger.debug("forced_first_tool skipped: %s", _fexc)
+    if _force is None and "write_file" not in (valid_tools or ()):
+        try:
+            from services.safety.decision_policy import operator_requested_write
+
+            if operator_requested_write(state) and not (state.get("steps") or [])[1:]:
+                logger.info("explicit write request but write_file not offered: policy_caps=%s",
+                            state.get("policy_caps"))
+        except Exception:
+            pass
+    return _force
 
 
 def _drop_disabled_feature_tools(names: set, tools_registry: dict, cfg: dict) -> set:
@@ -136,6 +240,12 @@ def _drop_disabled_feature_tools(names: set, tools_registry: dict, cfg: dict) ->
         meta = tools_registry.get(n) or {}
         feat = meta.get("feature") if isinstance(meta, dict) else None
         if feat and feat not in enabled:
+            continue
+        # A tool that only refuses until a setting is on (Elasticsearch, the MCP client, a CAM bridge URL) is not
+        # offered while it is off. Live sweep: the model chose memory_elasticsearch_search and got
+        # "elasticsearch_disabled" instead of searching memory with the tool that works.
+        need = meta.get("requires_config") if isinstance(meta, dict) else None
+        if need and not cfg.get(str(need)):
             continue
         kept.add(n)
     # never let the filter strip the core reasoning tools
@@ -170,7 +280,8 @@ def _drop_missing_dependency_tools(names: set, tools_registry: dict) -> set:
     for n in names:
         meta = tools_registry.get(n) or {}
         req = meta.get("requires") if isinstance(meta, dict) else None
-        if req and not _module_installed(str(req)):
+        # "ruff|black": any one of them is enough (code_format uses whichever is installed).
+        if req and not any(_module_installed(m.strip()) for m in str(req).split("|") if m.strip()):
             continue
         kept.add(n)
     return kept | ({"reason"} & set(names))
@@ -207,9 +318,17 @@ def llm_decision(
     import runtime_safety
     from decision_schema import parse_decision as _parse_decision
     from services.llm.llm_gateway import run_completion
+    from services.tools.aspect_locks import refused_tool_asked_for
+
+    _refused = refused_tool_asked_for(state.get("original_goal") or goal, state, runtime_safety.load_config())
+    if _refused:  # the guard records why, and the next decision sees it
+        return {"action": "tool", "tool": _refused, "args": {}, "objective_complete": False}
 
     steps_text = format_steps_fn(state.get("steps") or [])
     objective = (state.get("objective") or goal).strip()
+    _reframe = str(state.get("objective_reframe") or "").strip()
+    if _reframe:  # the model's own note on approach — shown beside the operator's objective, never instead
+        objective = f"{objective}\n(Your current approach — your own note, not the operator's words: {_reframe[:300]})"
     steps_summary = str(state.get("steps_summary") or "").strip()
     if steps_summary:
         prompt_context = f"Objective: {objective[:500]}\n\n{steps_summary[:1200]}\n\n"
@@ -256,7 +375,7 @@ def llm_decision(
     if show_thinking:
         try:
             aspects = orchestrator._load_aspects()
-            roster = getattr(orchestrator, "_DELIBERATION_ROSTER", ["morrigan", "nyx", "echo"])
+            roster = orchestrator._deliberation_roster()
             for aid in roster[:3]:
                 a = next((x for x in aspects if x.get("id") == aid), None)
                 if a and aid != active_aspect.get("id"):
@@ -314,9 +433,13 @@ def llm_decision(
                     )
                 )
                 if not explicit_action:
+                    # Caution is about CHANGES, never about looking. The old text ("prefer reason; tool only
+                    # if explicitly requested") made a fresh install — every operator is unknown on day one —
+                    # answer "I have enough context" instead of reading the file it was told to read.
                     observation_hint = (
-                        "Observation mode (early phase): prefer action=\"reason\" (explain, ask clarifiers, learn). "
-                        "Choose action=\"tool\" only if explicitly requested or necessary to answer.\n"
+                        "New operator: be careful with CHANGES - only write, run, delete or install when the "
+                        "operator asked for it. Reading and inspecting (read_file, list_dir, search) is always "
+                        "fine when it helps answer.\n"
                     )
     except Exception as _exc:
         logger.debug("llm_decision: observation_hint failed: %s", _exc, exc_info=False)
@@ -564,13 +687,33 @@ def llm_decision(
                         ]
                         _gd = majority_decision([s for s in _samples if s is not None])
                     else:
+                        _force = _forced_tool_for(state, goal, valid_tools)
                         _gd = run_gbnf_agent_decision(
-                            _llm_g, prompt, max_tokens=max_tok, temperature=0.1, valid_tools=valid_tools
+                            _llm_g, prompt,
+                            # a forced write carries the file content in args: room for it
+                            max_tokens=max(max_tok, 768) if _force == "write_file" else max_tok,
+                            temperature=0.1, valid_tools=valid_tools, force_tool=_force,
                         )
                     if _gd is not None:
                         return _gd
             except Exception as _exc:
                 logger.debug("llm_decision: gbnf constrained decode skipped: %s", _exc, exc_info=False)
+        # The same constrained decision (and forced first tool) on a llama.cpp server. Live (2026-12-10): with
+        # llama_server_url set, decisions ran unconstrained and an explicit "Create a file ..." was never written.
+        if bool(cfg.get("gbnf_decoding_enabled", True)) and (cfg.get("llama_server_url") or "").strip():
+            try:
+                from services.llm.gbnf_grammar import run_remote_gbnf_agent_decision
+
+                _force = _forced_tool_for(state, goal, valid_tools)
+                _gd = run_remote_gbnf_agent_decision(
+                    cfg, prompt,
+                    max_tokens=max(max_tok, 768) if _force == "write_file" else max_tok,
+                    temperature=0.1, valid_tools=valid_tools, force_tool=_force,
+                )
+                if _gd is not None:
+                    return _gd
+            except Exception as _exc:
+                logger.debug("llm_decision: remote gbnf constrained decode skipped: %s", _exc, exc_info=False)
         # Optional outlines + llama-cpp (wheels on 3.11—3.12); no-op if package missing
         if structured_on and not (cfg.get("llama_server_url") or "").strip():
             try:
@@ -605,12 +748,17 @@ def llm_decision(
                                 create=llm.create_chat_completion_openai_v1,
                                 mode=instructor.Mode.JSON_SCHEMA,
                             )
-                            decision_obj = create(
-                                messages=[{"role": "user", "content": prompt}],
-                                max_tokens=max_tok,
-                                temperature=0.1,
-                                response_model=AgentDecision,
-                            )
+                            # the shared instance: hold THE generation lock like every other caller (live
+                            # 2026-12-15 this call ran unlocked beside a background generation on jinx-20b)
+                            from services.llm.llm_gateway import inference_lock
+
+                            with inference_lock(cfg):
+                                decision_obj = create(
+                                    messages=[{"role": "user", "content": prompt}],
+                                    max_tokens=max_tok,
+                                    temperature=0.1,
+                                    response_model=AgentDecision,
+                                )
                             d = decision_obj.model_dump()
                             action = (d.get("action") or "reason").lower()
                             if action not in ("tool", "reason", "think"):

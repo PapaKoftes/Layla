@@ -85,5 +85,10 @@ def test_maybe_append_inline_state_aware_repetition():
         ],
     }
     out = maybe_append_inline_suggestion("Done.", state, cfg)
-    assert "Suggestion" in out
-    assert "grep_code" in out or "repeatedly" in out
+    # The operator reads this line: advice about the model's own call pattern is not for them (live 2026-12-15:
+    # "you used `list_dir` repeatedly - consider a helper script" ended an answer about a missing file).
+    for agent_talk in ("repeatedly", "grep_code", "read_file", "checkpoint", "helper script"):
+        assert agent_talk not in out.split("Done.", 1)[1], f"agent-facing advice shown to the operator: {out!r}"
+    failed = {**state, "steps": state["steps"] + [{"action": "read_file", "result": {"ok": False, "error": "nope"}}]}
+    out2 = maybe_append_inline_suggestion("Done.", failed, cfg)
+    assert "failed" in out2, f"a failed step gets no caution for the operator: {out2!r}"

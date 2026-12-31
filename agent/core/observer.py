@@ -90,7 +90,7 @@ def build_snapshot(
         "config_snapshot": dict(cfg),  # frozen copy
         "budget_map": budget_map,
         "retrieved_memories": retrieved_memories,
-        "retrieved_knowledge": [],   # populated by agent_loop._load_knowledge_docs
+        "retrieved_knowledge": [],   # populated by system_head_builder._resolve_knowledge_block
         "project_context": project_context,
         "conversation_history": history,
         "workspace_root": workspace_root,

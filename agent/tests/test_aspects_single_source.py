@@ -40,7 +40,13 @@ def test_frontend_and_backend_aspects_match():
     frontend = _frontend_aspect_ids()
     backend = _backend_aspect_ids()
     assert frontend, "no aspect ids parsed from aspect.js"
-    assert frontend == backend, (
-        f"aspect roster drift — frontend {sorted(frontend)} != backend {sorted(backend)}. "
-        "Update components/aspect.js and the backend aspect source together."
-    )
+    # The UI seed may lag the backend (aspects it lacks arrive from /character/aspects at runtime, proven in
+    # test_module_aspect_roster_ui.py) but may never list an aspect the backend does not have.
+    assert frontend <= backend, f"UI lists aspects the backend lacks: {sorted(frontend - backend)}"
+    from services.personality.character_creator import load_all_profiles
+
+    served = load_all_profiles()
+    for aid in backend - frontend:
+        p = served.get(aid) or {}
+        assert p.get("ok") and p.get("name") and p.get("symbol") and p.get("color_primary"), (
+            f"{aid} is in neither the UI seed nor usable from /character/aspects: {p}")

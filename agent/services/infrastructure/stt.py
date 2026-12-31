@@ -82,6 +82,66 @@ def _get_model():
     return _model
 
 
+_CUDA_LIB_ERRORS = ("cublas", "cudnn", "cuda", "libcudart")
+
+
+def _transcribe(model, audio, **kw):
+    """model.transcribe, retried once on CPU when the GPU path is missing its CUDA runtime.
+
+    device "auto" picks CUDA whenever a GPU is visible, but ctranslate2 needs CUDA 12's cuBLAS/cuDNN DLLs;
+    on a CUDA 13 machine (this project's own GPU build) every transcription failed with "Library
+    cublas64_12.dll is not found or cannot be loaded" and returned ''. Segments are materialised inside the
+    try because faster-whisper decodes lazily, so the CUDA error only surfaces while iterating.
+    """
+    global _model
+    try:
+        segments, info = model.transcribe(audio, **kw)
+        return list(segments), info
+    except Exception as e:
+        if not any(t in str(e).lower() for t in _CUDA_LIB_ERRORS):
+            raise
+        logger.warning("STT: GPU runtime unavailable (%s); reloading Whisper on CPU", e)
+        from faster_whisper import WhisperModel
+
+        try:
+            import runtime_safety
+
+            size = runtime_safety.load_config().get("whisper_model", _DEFAULT_MODEL)
+        except Exception:
+            size = _DEFAULT_MODEL
+        with _model_lock:
+            _model = WhisperModel(size, device="cpu", compute_type="int8")
+        segments, info = _model.transcribe(audio, **kw)
+        return list(segments), info
+
+
+def _decode_16k_mono(audio_bytes: bytes):
+    """Decode any container PyAV reads (WAV/WebM/Opus/MP3/OGG) to 16 kHz mono float32 samples, or None.
+
+    faster-whisper's own decoder calls av.open(..., metadata_errors="ignore"), an argument newer PyAV removed
+    (PyAV 19: "open() got an unexpected keyword argument 'metadata_errors'"), so EVERY transcription
+    returned '' on a fresh install. Decoding here, with PyAV's stable API, and passing samples avoids it.
+    """
+    try:
+        import av
+        import numpy as np
+
+        chunks = []
+        with av.open(io.BytesIO(audio_bytes), mode="r") as container:
+            resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
+            for frame in container.decode(audio=0):
+                for out in resampler.resample(frame):
+                    chunks.append(out.to_ndarray())
+            for out in resampler.resample(None):
+                chunks.append(out.to_ndarray())
+        if not chunks:
+            return None
+        return np.concatenate(chunks, axis=1).reshape(-1).astype(np.float32) / 32768.0
+    except Exception as e:
+        logger.debug("stt: PyAV decode failed (%s); falling back to the model's own decoder", e)
+        return None
+
+
 def transcribe_bytes(audio_bytes: bytes, language: str | None = None) -> str:
     """
     Transcribe audio bytes (WAV/WebM/MP3/OGG) to text.
@@ -92,9 +152,9 @@ def transcribe_bytes(audio_bytes: bytes, language: str | None = None) -> str:
     if model is None:
         return ""
     try:
-        audio_io = io.BytesIO(audio_bytes)
-        segments, info = model.transcribe(
-            audio_io,
+        samples = _decode_16k_mono(audio_bytes)
+        segments, info = _transcribe(model,
+            samples if samples is not None else io.BytesIO(audio_bytes),
             language=language,
             beam_size=5,
             vad_filter=True,   # skip silence
@@ -114,8 +174,9 @@ def transcribe_file(path: str | Path, language: str | None = None) -> str:
     if model is None:
         return ""
     try:
-        segments, info = model.transcribe(
-            str(path),
+        samples = _decode_16k_mono(Path(path).read_bytes())
+        segments, info = _transcribe(model,
+            samples if samples is not None else str(path),
             language=language,
             beam_size=5,
             vad_filter=True,
@@ -160,9 +221,9 @@ def transcribe_streaming(audio_bytes: bytes, language: str | None = None):
         yield ("", True)
         return
     try:
-        audio_io = io.BytesIO(audio_bytes)
-        segments, info = model.transcribe(
-            audio_io,
+        samples = _decode_16k_mono(audio_bytes)
+        segments, info = _transcribe(model,
+            samples if samples is not None else io.BytesIO(audio_bytes),
             language=language,
             beam_size=5,
             vad_filter=True,

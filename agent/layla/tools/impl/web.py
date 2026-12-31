@@ -214,10 +214,18 @@ def wiki_search(query: str, sentences: int = 8, lang: str = "en") -> dict:
     """
     try:
         import wikipedia
+        # Wikimedia refuses the library's own User-Agent (HTTP 429) and Python's default (403), which the
+        # library then reports as a JSON parse error. A descriptive agent string is what their policy asks for.
+        wikipedia.set_user_agent("Layla/1.0 (self-hosted assistant; https://github.com/PapaKoftes/Layla)")
         wikipedia.set_lang(lang)
         try:
-            summary = wikipedia.summary(query, sentences=sentences, auto_suggest=True)
-            page = wikipedia.page(query, auto_suggest=True)
+            # Exact title first: the library's auto-suggest rewrites good titles ("Lathe" -> "Late") and
+            # returns the wrong article. Suggest only when there is no page by that name.
+            try:
+                page = wikipedia.page(query, auto_suggest=False)
+            except wikipedia.PageError:
+                page = wikipedia.page(query, auto_suggest=True)
+            summary = wikipedia.summary(page.title, sentences=sentences, auto_suggest=False)
             return _guard_web_result({
                 "ok": True,
                 "query": query,
@@ -237,11 +245,15 @@ def wiki_search(query: str, sentences: int = 8, lang: str = "en") -> dict:
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
-def ddg_search(query: str, max_results: int = 10, region: str = "wt-wt") -> dict:
+def ddg_search(query: str, max_results: int = 10, region: str = "us-en") -> dict:
     """
     DuckDuckGo web search — pure Python, no browser required.
     Returns results with title, href, body snippet.
     """
+    # ddgs reads the region as "country-language". DuckDuckGo's old "no region" code made it ask
+    # wt.wikipedia.org, which does not exist, and that one DNS error could fail the whole search.
+    if not region or region.lower() == "wt-wt":
+        region = "us-en"
     try:
         import runtime_safety
         from services.retrieval.http_response_cache import get_cached, set_cached
@@ -255,8 +267,14 @@ def ddg_search(query: str, max_results: int = 10, region: str = "wt-wt") -> dict
         cfg = {}
     try:
         from ddgs import DDGS  # was duckduckgo_search; upstream renamed the project + PyPI dist (O-3)
-        with DDGS() as ddgs:
-            results = list(ddgs.text(query, region=region, max_results=max_results))
+        for attempt in (1, 2):  # ddgs picks engines at random, so a second try usually reaches working ones
+            try:
+                with DDGS() as ddgs:
+                    results = list(ddgs.text(query, region=region, max_results=max_results))
+                break
+            except Exception:
+                if attempt == 2:
+                    raise
         # Guard BEFORE caching so the cached copy is neutralized too (search snippets are attacker-influenceable).
         out = _guard_web_result({"ok": True, "query": query, "results": results, "count": len(results)}, cfg)
         try:
