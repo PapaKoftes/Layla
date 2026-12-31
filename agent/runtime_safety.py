@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 import os
@@ -46,23 +47,60 @@ _KNOWLEDGE_DIR: Path | None = None
 _KNOWLEDGE_LOCK = threading.Lock()
 
 
+_SHIPPED_RECORD = ".shipped.json"  # in the per-user knowledge root: what the last sync took from the release
+
+
 def _sync_shipped_knowledge(shipped: Path, dest: Path) -> None:
-    """Copy the shipped knowledge tree into the per-user root: files that are missing, or whose shipped copy
-    is newer (an upgrade changed it; copy2 keeps mtimes, so an unchanged file is never re-copied). Files the
-    user added are never touched."""
+    """Copy the shipped knowledge tree into the per-user root: files that are missing, and files an upgrade
+    changed. A shipped file the user edited keeps the edit, and files the user added are never touched.
+
+    "Edited" means the content differs from what was last copied, kept as {path: [sha256, shipped mtime]} in
+    _SHIPPED_RECORD. Dates can't tell: a release gives every file its own date (build_installer.ps1 uses git
+    archive), so each upgrade looked newer than the user's edit and overwrote it. Without a record for a
+    file, a differing copy counts as edited."""
     if not shipped.is_dir():
         return
+    record_file = dest / _SHIPPED_RECORD
+    try:
+        record = json.loads(record_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        record = {}
+    record = record if isinstance(record, dict) else {}
+    updated = dict(record)
     for src in shipped.rglob("*"):
         if not src.is_file():
             continue
-        out = dest / src.relative_to(shipped)
+        rel = src.relative_to(shipped)
+        out, key = dest / rel, rel.as_posix()
+        entry = record.get(key)
+        copied, seen = entry if isinstance(entry, list) and len(entry) == 2 else (None, None)
         try:
-            if out.is_file() and src.stat().st_mtime <= out.stat().st_mtime:
-                continue
-            out.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, out)
+            mtime = src.stat().st_mtime_ns
+            if out.is_file():
+                if copied and seen == mtime:
+                    continue  # same release as last time
+                new, mine = (hashlib.sha256(f.read_bytes()).hexdigest() for f in (src, out))
+                if mine != new and mine != copied:
+                    if copied:
+                        updated[key] = [copied, mtime]
+                    continue  # the user's edit stays
+            else:
+                new, mine = hashlib.sha256(src.read_bytes()).hexdigest(), None
+            if mine != new:
+                out.parent.mkdir(parents=True, exist_ok=True)
+                part = out.with_name(out.name + ".part")  # a half-written copy would later pass for an edit
+                shutil.copy2(src, part)
+                os.replace(part, out)
+            updated[key] = [new, mtime]
         except OSError as e:
             logger.debug("knowledge sync skipped %s: %s", src, e)
+    if updated != record:
+        try:
+            tmp = record_file.with_name(f"{_SHIPPED_RECORD}.{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(updated), encoding="utf-8")
+            os.replace(tmp, record_file)
+        except OSError as e:
+            logger.warning("knowledge sync: cannot save %s: %s", record_file, e)
 
 
 INSTALL_MARKER = REPO_ROOT / ".layla_installed"  # written into the installer payload only (build_installer.ps1)

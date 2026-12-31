@@ -118,6 +118,16 @@ def test_locks_are_set_and_read_over_the_api(client):
     assert runtime_safety.load_config()["aspect_tool_locks"] == got["locks"] and got["tools"]["generate_gcode"] == 1
 
 
+def test_only_the_local_operator_may_change_locks_or_switched_off_tools(client):
+    """With remote access on, a remote caller holding a valid token could switch a denied tool back on."""
+    before = {"locks": {"generate_gcode": ["brigid"]}, "off": ["shell"]}
+    assert client.put("/aspects/tool-locks", json=before).status_code == 200
+    r = client.put("/aspects/tool-locks", json={"locks": {}, "off": []}, headers={"X-Forwarded-For": "203.0.113.9"})
+    assert r.status_code == 403 and "local-only" in r.json()["error"]
+    got = client.get("/aspects/tool-locks").json()
+    assert (got["locks"], got["off"]) == (before["locks"], before["off"])
+
+
 def test_everything_the_screen_offers_can_be_reserved(client):
     got = client.get("/aspects/tool-locks").json()
     assert {"group:web", "feature:vision", "shell"} <= set(got["choices"])

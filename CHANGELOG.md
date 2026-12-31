@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Only this computer can change reserved and switched-off tools.** `PUT /aspects/tool-locks` lacked the local-only check, so with remote access on and that address allowed, a signed-in remote caller could switch a denied tool back on.
 - **Remote access can no longer choose the program Layla launches or the file she loads as her model** (`model_server_dir`, `model_server_model`, `model_server_engine`, `models_dir`, `model_filename`), **or send conversations and memory to another server** (`llama_server_url`, `elasticsearch_url`, `discord_webhook_url`). These settings now change only from the machine Layla runs on.
 
 ### Added — aspects are experts who stay in their field
@@ -29,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Your own aspects can be experts too.** Give a new aspect fields of expertise and Layla researches them on the web and writes her a cited knowledge base; a field without usable sources is reported, not made up. Switch: `aspect_knowledge_research_enabled`. A custom aspect without fields no longer ties with the one she is based on, which left their questions to neither.
 - An aspect is now one file: roster, routing, council, voice speed, tool order and titles are read from it, so adding a file adds an aspect.
 - Switches: `aspect_lanes_enabled`, `aspect_council_enabled`, `aspect_lane_model_enabled`.
+
+### Fixed — upgrades overwrote edited knowledge files
+- **An upgrade keeps your edits to the knowledge files that ship with Layla.** Every release gives all its files a new date, so an installed copy replaced an edited file even when the release hadn't changed it. Files you haven't edited are still updated.
 
 ### Fixed — knowledge reached the model only with Chroma installed
 - **Without Chroma, every answer was grounded in the first 4 KB of the same two documents**, whatever was asked. Layla now searches the knowledge library by keyword, prefers the active aspect's documents, and adds nothing when nothing fits.

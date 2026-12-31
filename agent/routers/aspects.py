@@ -5,7 +5,7 @@ Read-only endpoint to surface the enriched personality character sheets to the U
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 import orchestrator
@@ -61,14 +61,18 @@ def get_tool_locks():
 
 
 @router.put("/aspects/tool-locks")
-def put_tool_locks(body: dict):
+def put_tool_locks(body: dict, request: Request):
     """Replace all locks: {"locks": {"generate_gcode": ["brigid"], "group:web": ["nyx", "eris"]}}.
 
-    ``off`` (optional) replaces the list of tools and groups nobody may use (``tools_deny``)."""
+    ``off`` (optional) replaces the list of tools and groups nobody may use (``tools_deny``).
+    Local only: a remote caller must not switch a denied tool back on."""
     import runtime_safety
     from layla.tools.registry import TOOLS
+    from routers.automation import _require_local
     from services.tools.aspect_locks import expand_lock
 
+    if (refused := _require_local(request)) is not None:
+        return refused
     raw = body.get("locks")
     if not isinstance(raw, dict):
         return JSONResponse({"ok": False, "error": "locks must be an object"}, status_code=400)
