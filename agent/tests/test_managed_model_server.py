@@ -328,3 +328,20 @@ def test_killing_layla_outright_also_ends_the_engine_tree(tmp_path):
                 psutil.Process(int(pidfile.read_text())).kill()
             except Exception:
                 pass
+
+
+def test_llama_server_sizes_the_gpu_share_itself(tmp_path):
+    """-ngl 999 forced a 33 GB MoE onto a 16 GB card (7 tok/s); llama-server's default fits it and spills experts."""
+    from services.llm import model_server as ms
+
+    root = tmp_path / "llama"
+    root.mkdir()
+    (root / ("llama-server.exe" if sys.platform == "win32" else "llama-server")).write_bytes(b"")
+    gguf = tmp_path / "m.gguf"
+    gguf.write_bytes(b"x")
+    argv, _, _ = ms.build_command({"model_server_engine": "llama_server", "model_server_dir": str(root),
+                                   "model_server_model": str(gguf), "model_server_port": 8091,
+                                   "model_server_context": 8192, "model_server_alias": "q"})
+    assert "-m" in argv and argv[argv.index("-m") + 1] == str(gguf.resolve()), f"PROBE BROKEN: {argv}"
+    assert not {"-ngl", "--n-gpu-layers", "--gpu-layers"} & set(argv), argv
+    assert "--jinja" in argv

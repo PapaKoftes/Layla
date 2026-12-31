@@ -159,8 +159,11 @@ def build_command(cfg: dict) -> tuple[list[str], dict[str, str], Path]:
             exe = root / "bin" / f"llama-server{exe_suffix}"
         if not exe.is_file():
             raise ValueError(f"llama-server not found in {root}")
+        # No -ngl: llama-server's own default (-ngl auto with --fit on) sizes the GPU share to free VRAM and
+        # keeps MoE expert weights in RAM when the model is bigger than the card. MEASURED: "-ngl 999" forced
+        # all of Qwen4-35B-A3B Q4_K_M onto a 16 GB card: 7 tok/s and a 42 s cold start.
         return [str(exe), "-m", str(model.resolve()), "--host", "127.0.0.1", "--port", str(port), "-c", str(ctx),
-                "-ngl", "999", "--reasoning", "off", "--alias", alias, "--jinja"], env, exe.parent
+                "--reasoning", "off", "--alias", alias, "--jinja"], env, exe.parent
     raise ValueError(f"model_server_engine must be 'basalt' or 'llama_server', not {engine!r}")
 
 
