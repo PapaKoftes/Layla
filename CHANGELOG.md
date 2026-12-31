@@ -5,10 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-> **Release state:** the current code is **1.7.6** (`agent/version.py`), tagged **`v1.7.6`**. The release
+> **Release state:** the current code is **1.7.7** (`agent/version.py`), tagged **`v1.7.7`**. The release
 > build runs two gates before anything publishes: a packaged smoke on the build machine (launches the real
 > payload, checks `/health` + the embedder), and a **clean-machine install** on a separate fresh Windows VM
-> (silent install, first-run model download through the app, a real model reply). Prior tags: `v1.7.5`,
+> (silent install, first-run model download through the app, a real model reply). Prior tags: `v1.7.6`, `v1.7.5`,
 > `v1.7.0`, `v1.5.0`, `v1.0.0`. (The earlier `[2.0.0] — 2026-02-22` entry was a mis-number for the first
 > release and is corrected to `[1.0.0]`, matching the `v1.0.0` tag.)
 
@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ## [Unreleased]
+
+## [1.7.7] — 2026-12-31
 
 ### Security
 - **A website open in your browser can no longer control Layla.** Any page could send her requests, enough to switch off `safe_mode` and turn on `tool_approval_bypass`. Requests and sockets from other sites are now refused; a site you named in `remote_cors_origins` still works.
