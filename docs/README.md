@@ -30,6 +30,8 @@ Other documents under `docs/` are primarily **explanatory** (onboarding, audits,
 | [GETTING_STARTED.md](GETTING_STARTED.md) | Fast path: install, start server, first-run UI |
 | [GETTING_THE_MODEL.md](GETTING_THE_MODEL.md) | GGUF choice, download, paths, hardware tiers |
 | [../MODELS.md](../MODELS.md) | Model catalog, Hugging Face links, config snippets |
+| [BACKEND_BENCHMARK_2026-12.md](BACKEND_BENCHMARK_2026-12.md) | Every inference backend measured: speed, agent pass rate, methodology, which to use |
+| [../OLLAMA.md](../OLLAMA.md) | Ollama as an optional backend |
 | [CONFIG_REFERENCE.md](CONFIG_REFERENCE.md) | Runtime keys and behavior |
 | [SECURITY.md](SECURITY.md) | Threat model, remote access, operator hygiene |
 | [media/README.md](media/README.md) | Readme screenshots/GIF — automation + manual recording |

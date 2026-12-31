@@ -1,5 +1,12 @@
 # Coding benchmarks
 
+> **All benchmarks in this repo**
+> | What | Where |
+> |---|---|
+> | Coding pass@1 per model (this page) | `scripts/benchmark_coding.py` |
+> | Inference backends: speed and agent pass rate (Basalt, llama-server, in-process, Ollama, LiteLLM, AirLLM) | [docs/BACKEND_BENCHMARK_2026-12.md](../docs/BACKEND_BENCHMARK_2026-12.md), harness `agent/eval/backend_bench/` |
+> | Models and engines on real tool tasks | [docs/MODEL_BENCHMARK_2026-12.md](../docs/MODEL_BENCHMARK_2026-12.md) |
+
 Tracked pass@1 scorecards from `scripts/benchmark_coding.py` (REQ-74). The number
 makes "the coding is good" measurable instead of asserted.
 

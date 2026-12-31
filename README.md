@@ -172,9 +172,12 @@ never do this by hand. The picks below are for advanced users choosing manually.
 **Quick picks** (match to your use — the in-app picker surfaces both a companion default *and* a
 `recommended_coding` pick so you're not steered to the wrong one):
 
-- **Coding, CPU / ≤16 GB** → [Qwen2.5-Coder-7B-Instruct-Q4_K_M](https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF) (or the **3B Coder** for ~2× the speed at equal benchmark quality — see [benchmarks](benchmarks/README.md))
-- **Coding, ~8 GB+ GPU** → [Qwen2.5-Coder-7B/14B-Instruct](https://huggingface.co/bartowski/Qwen2.5-Coder-14B-Instruct-GGUF)
-- **General chat / companion** → [Qwen2.5-7B-Instruct](https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF) or an uncensored option in [MODELS.md](MODELS.md)
+Every pick is uncensored (abliterated or jinx); the catalog holds nothing else. Full tier list: [MODELS.md](MODELS.md).
+
+- **RTX 50-series, 16 GB+** → [Qwen4-35B-A3B abliterated, Basalt pack](https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-Basalt) on the managed Basalt engine (the fastest, most capable setup)
+- **12–16 GB GPU** → [jinx-gpt-oss-20b](https://huggingface.co/Jinx-org/Jinx-gpt-oss-20b-GGUF) or [Qwen2.5-Coder-14B abliterated](https://huggingface.co/bartowski/Qwen2.5-Coder-14B-Instruct-abliterated-GGUF)
+- **6–8 GB GPU / 16 GB RAM** → [Qwen2.5-Coder-7B abliterated](https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF)
+- **CPU-only laptop** → [Qwen2.5-Coder-3B abliterated](https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-abliterated-GGUF) (1.9 GB)
 
 Place files under `models/` or `~/.layla/models/` and set `model_filename` in `agent/runtime_config.json` (or just use the in-app picker).
 
@@ -245,6 +248,12 @@ Layla includes **deterministic** checks (tool outputs, plan pre-validation, comp
 
 See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md#quality-enforcement-recommended) and `agent/runtime_config.example.json`. Architecture summary: [ARCHITECTURE.md](ARCHITECTURE.md).
 
+### Backend benchmarks
+
+Every inference backend was measured on one GPU, through Layla's own code, scored on whether tools actually ran.
+Basalt + Qwen4-35B-A3B leads (92% of agent tasks, 147 tok/s). Ollama is a good optional backend (88% on a 7B).
+Methodology, full tables and the nine bugs it found: **[docs/BACKEND_BENCHMARK_2026-12.md](docs/BACKEND_BENCHMARK_2026-12.md)**.
+
 ### Coding benchmarks — measured, not asserted
 
 `scripts/benchmark_coding.py` scores deterministic **pass@1** (temperature 0, seed 42) on two tiers: **core** (10 canonical fundamentals) and **hard** (12 discriminating LeetCode medium/hard — LCS, edit distance, nested `decode_string`, `three_sum`, spiral order, `next_permutation`, …). Latest, on the reference CPU laptop (4-core / ~16 GB / no-GPU):
@@ -296,7 +305,7 @@ Primary config: **`agent/runtime_config.json`** (or `%LAYLA_DATA_DIR%/runtime_co
 
 ```json
 {
-  "model_filename": "Qwen2.5-7B-Instruct-Q5_K_M.gguf",
+  "model_filename": "Qwen2.5-Coder-7B-Instruct-abliterated-Q4_K_M.gguf",
   "n_ctx": 4096,
   "n_gpu_layers": -1,
   "completion_max_tokens": 256,

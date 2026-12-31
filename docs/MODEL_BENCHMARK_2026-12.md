@@ -1,8 +1,9 @@
 # Model and engine benchmark — December 2026
 
 Same machine throughout: RTX 5060 Ti 16 GB (Blackwell, sm_120), 31 GB RAM, Windows 11. Each configuration
-ran 3 rounds through Layla's own HTTP API (`POST /agent`) with an isolated data dir, response cache off. The
-benchmark harness lives outside the repo; the cases are described here so results can be compared.
+ran 3 rounds through Layla's own HTTP API (`POST /agent`) with an isolated data dir, response cache off. This
+benchmark's harness lives outside the repo; the cases are described here so results can be compared. The later
+backend comparison has its harness in the repo: [BACKEND_BENCHMARK_2026-12.md](BACKEND_BENCHMARK_2026-12.md).
 
 **Real-tool tasks (10):** read a token from a file, answer honestly about a missing file, sum numbers held in
 two files, find which of four files defines a symbol, list the workspace, create a file (approval must be
