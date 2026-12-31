@@ -346,19 +346,34 @@ def _handle_simple_git(intent: str, goal: str, ctx: DispatchContext) -> Dispatch
 def _handle_grep_code(intent: str, goal: str, ctx: DispatchContext) -> DispatchResult:
     al, _, TOOLS = _imports()
 
-    parts = goal.split()
-    pattern = parts[-1] if parts else ""
+    # The model's pattern FIRST. This handler used to search for the goal's last word whatever the model asked:
+    # live (2026-12-31, every backend), "Which file sets max_spindle_rpm? Search the files, don't guess." ran
+    # grep_code(pattern="guess.") on all of them, found nothing, and the reply said no file sets it (one does).
+    pattern = _arg_or_goal_path(ctx, goal, "pattern")
+    if not pattern:
+        parts = _operator_text(ctx, goal).split()
+        pattern = parts[-1] if parts else ""
     grep_path = ctx.workspace
-    maybe_path = _arg_or_goal_path(ctx, goal) or al._extract_path(_operator_text(ctx, goal))
+    model_path = _arg_or_goal_path(ctx, goal)
+    maybe_path = model_path or al._extract_path(_operator_text(ctx, goal))
     if maybe_path and Path(maybe_path).suffix:
         probe = al._maybe_preprobe_file(ctx.state, maybe_path)
         al._apply_probe_guidance(ctx.state, "grep_code", maybe_path, probe)
         grep_path = maybe_path
+    elif model_path:  # a folder the model named ("config", "src/"), relative to the workspace
+        grep_path = model_path if Path(model_path).is_absolute() else str(Path(ctx.workspace) / model_path)
+    args = {"pattern": pattern, "path": grep_path}
+    file_glob = _arg_or_goal_path(ctx, goal, "file_glob")
+    if file_glob and file_glob != "*":
+        # Live: models guess "*.py" when the value lives in an .ini. Nothing there -> search every file and say so.
+        narrow = TOOLS["grep_code"]["fn"](pattern=pattern, path=grep_path, file_glob=file_glob)
+        if isinstance(narrow, dict) and narrow.get("ok") and str(narrow.get("matches") or "").strip():
+            args["file_glob"] = file_glob
 
     return _base_tool_handler(
         ctx, "grep_code", TOOLS["grep_code"]["fn"],
-        args={"pattern": pattern, "path": grep_path},
-        log_args={"pattern": pattern, "path": grep_path},
+        args=args,
+        log_args=args,
         verify=False,
     )
 
@@ -375,7 +390,7 @@ def _handle_glob_files(intent: str, goal: str, ctx: DispatchContext) -> Dispatch
     margs = (ctx.decision or {}).get("args") if isinstance((ctx.decision or {}).get("args"), dict) else {}
     pattern = str(margs.get("pattern") or "").strip()
     if not pattern:
-        parts = goal.split()
+        parts = _operator_text(ctx, goal).split()
         pattern = parts[-1] if parts else "*"
     root = str(margs.get("root") or "").strip() or ctx.workspace
     return _base_tool_handler(
@@ -397,7 +412,7 @@ def _handle_search_codebase(intent: str, goal: str, ctx: DispatchContext) -> Dis
     args = (decision.get("args") or {}) if decision else {}
     symbol = args.get("symbol") or ""
     if not symbol:
-        parts = goal.split()
+        parts = _operator_text(ctx, goal).split()
         symbol = parts[-1] if parts else ""
     root = args.get("root") or ctx.workspace
 

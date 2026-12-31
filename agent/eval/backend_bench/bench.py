@@ -80,6 +80,8 @@ CELLS: dict[str, dict] = {
                       "cfg": {"inference_backend": "llama_cpp", "model_filename": JINX.name, "models_dir": str(JINX.parent)}},
     "llamaserver-q7": {"expect": "openai_compatible", "needs": [Q7], "model": "Qwen2.5-Coder-7B Q4_K_M",
                        "cfg": _ms("llama_server", Q7, 8091, 8192, "layla")},
+    "llamaserver-jinx": {"expect": "openai_compatible", "needs": [JINX], "model": "jinx-20b (gpt-oss) GGUF",
+                         "cfg": _ms("llama_server", JINX, 8091, 8192, "layla")},
     "llamaserver-qwen4": {"expect": "openai_compatible", "needs": [QWEN4_GGUF], "model": "Qwen4-35B-A3B Q4_K_M",
                           "cfg": _ms("llama_server", QWEN4_GGUF, 8091, 8192, "layla")},
     "basalt-qwen4": {"expect": "openai_compatible", "needs": [QWEN4_BASALT], "model": "Qwen4-35B-A3B NVFP4 (production)",

@@ -133,6 +133,11 @@ next 15 cases failed instantly (bug 5).
 | 10 | `read_file` on a folder answered only "Not a file" | the 7B retried it 11 times and never found `config/settings.ini` | the error lists the folder and names a file to read: `b-grep-config` **6/6** live runs pass |
 | 11 | `remote_model_name` defaulted to "llama3.1" in one file and "layla" in another; the first always won | an OpenAI-compatible server got "llama3.1"; LAN discovery advertised a model the machine did not have | empty by default; the per-backend rule in `inference_router` owns the name |
 | 9 | Ollama's bundled engine (0.40.26) crashes loading jinx-20b and Qwen4 on Blackwell | `0xc0000409`, CUDA error | not Layla's code; documented in [OLLAMA.md](../OLLAMA.md) |
+| 12 | `grep_code` ignored the model's search pattern and searched for the last word of the message | "...Search the files, don't guess." searched for `guess.` on every backend; replies said no file sets the value, or made one up | the model's `pattern` and folder are used; a wrong `file_glob` (`*.py` for an `.ini`) widens to every file |
+| 13 | "Search the files" was routed as a web search, as a "chat" turn told to prefer answering | no file-search tool was even offered; jinx-20b answered "config.json" from nothing | asking where something is in the workspace offers `grep_code`/`glob_files` and runs `grep_code` first |
+| 14 | On llama-server, gpt-oss models (jinx-20b) rejected every grammar-constrained decision: `HTTP 500 ... peg-native format` | no tool ran on llama-server with jinx-20b: 0/2 | where the chat endpoint rejects grammar output, decisions use `/apply-template` + `/completion` |
+| 15 | A model re-read a file it had just read, up to 10 times, until a limit ended the turn | `b-grep-config` 32-38 s in-process | after one blocked repeat she answers: 11-12 s |
+| 16 | With nothing saved, a model searched memory 3-4 times with reworded queries | 6.8-9.3 s for "nothing found" | after two empty memory searches she answers |
 
 Each fix has a unit test, checked by mutation: undo the fix and the test fails. The tests mock the model, so the
 proof that a fix works is the re-run below.
@@ -158,9 +163,19 @@ and llama-server, 3 rounds each:
 | `tool-memory-search` ("Search your saved memory for ...") | 1/12 searched | **6/6** |
 | `b-grep-config` ("Which file sets max_spindle_rpm?") | 1/12 | **6/6** |
 
-So the 7B on these backends now finishes all 17 cases. Two wastes remain: in-process, the 7B re-reads the
-settings file several times before answering (about 35 s for that case), and after answering it sometimes repeats
-the memory search.
+So the 7B on these backends now finishes all 17 cases. Those two passes then turned out to rest on luck: the 7B
+avoided `grep_code`, which was broken (bug 12). jinx-20b, which does use it, showed the rest (bugs 12-16). After
+fixing them, 3 interleaved rounds, these two cases:
+
+| Backend + model | `b-grep-config` before → after | `tool-memory-search` before → after |
+|---|---|---|
+| llama-server, jinx-20b | 0/2, invented the file → **3/3**, 9 s | 0/2 → **3/3**, 9-10 s |
+| in-process, jinx-20b | 0/2, invented the file → **3/3**, 32-37 s | 2/2 → **3/3** |
+| llama-server, Qwen2.5-Coder-7B | 3/3 → **3/3**, 13 s → 5-6 s | 3/3, 6.8-9.3 s → **3/3**, 4.3-6.5 s |
+| in-process, Qwen2.5-Coder-7B | 3/3 → **3/3**, 32-38 s → 10-12 s | 3/3, 4.3-4.8 s → 3/3, same |
+
+Every config answer now names `config/settings.ini` and the right value, 18000. The earlier tool counts on this page
+counted each tool twice (the eval read both the step list and its summary); they are counted once now.
 
 ## The new default models in CI
 
@@ -186,8 +201,9 @@ Q&A difference is within one case.
   fails) or `inference_backend: "litellm"` (no fallback). Both use `litellm_default_model`.
 - Basalt slows when free RAM is short (108–160 tok/s here, versus 210+ on an idle machine) and refuses requests
   under 2 GB free. Close heavy apps for best speed.
-- The abliterated models Layla now ships (and the abliterated Basalt pack) run overnight on 2027-01-01; this page
-  gets their numbers then. Everything above used stock weights of the same models, as a comparison.
+- The abliterated models Layla now ships (0.5B, 3B, 7B) and the abliterated Basalt pack are not downloaded yet, so
+  they are not measured here. jinx-20b (uncensored) is; the Qwen2.5-Coder-7B rows used stock weights, as a
+  comparison.
 
 ## Reproduce
 

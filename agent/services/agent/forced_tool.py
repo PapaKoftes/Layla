@@ -104,6 +104,13 @@ def wants_command_run(m: str) -> bool:
     return bool(_RUN_COMMAND.match(_operator_words(m)))
 
 
+def wants_workspace_search(m: str) -> bool:
+    """An ask to find something in the workspace (intent_router owns the pattern)."""
+    from services.tools.intent_router import _is_workspace_search
+
+    return _is_workspace_search(_operator_words(m))
+
+
 def forced_first_tool(message: str, *, allow_write: bool, valid_tools, steps, workspace_root: str = "",
                       allow_run: bool = False) -> str | None:
     """``write_file`` for an explicit create-one-named-file request; ``read_file`` when the message names one
@@ -133,4 +140,9 @@ def forced_first_tool(message: str, *, allow_write: bool, valid_tools, steps, wo
         for t in ("search_memories", "memory_search"):
             if t in tools:
                 return t
+    # Live (jinx-20b in-process, 2026-12-31): "Which file in the workspace sets max_spindle_rpm? Search the files,
+    # don't guess." -> think, think, then "The configuration file is config.json" (it is not; nothing was searched).
+    # Read-only; the model still writes the pattern.
+    if "grep_code" in tools and wants_workspace_search(m):
+        return "grep_code"
     return None

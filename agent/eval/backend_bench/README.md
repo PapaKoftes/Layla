@@ -51,6 +51,7 @@ Every path is an environment variable. The defaults suit a standard Layla instal
 | `LAYLA_BENCH_DIR` | `~/layla-bench` | results, logs and per-run data dirs |
 | `LAYLA_BENCH_REPO` | this checkout | the Layla checkout to measure (compare a branch against master) |
 | `LAYLA_BENCH_RAW` | `raw.jsonl` | result file name under `results/` |
+| `LAYLA_EVAL_DUMP` | unset | a folder: each tool case's whole `/agent` reply is saved there, to read what every step did |
 | `LAYLA_BENCH_PY` | the running Python | Python that runs Layla |
 | `LAYLA_BENCH_Q7` | `~/.layla/models/Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf` | 7B GGUF used by most cells |
 | `LAYLA_BENCH_JINX` | `~/.layla/models/jinx-20b.gguf` | gpt-oss GGUF |

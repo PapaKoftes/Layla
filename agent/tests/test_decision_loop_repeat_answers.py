@@ -69,3 +69,24 @@ def test_repeated_read_is_blocked_once_then_answered(monkeypatch, tmp_path):
     assert steps[-1][0] == "reason", steps
     assert result.get("status") == "finished", (result.get("status"), steps)
     assert calls["n"] <= 4, f"{calls['n']} decision calls: {steps}"
+
+
+def test_two_empty_memory_searches_then_it_answers(monkeypatch, tmp_path):
+    """Live (7B on llama-server, nothing saved): four reworded memory searches, every one empty, then a garbled
+    reply. Memory does not change mid-turn, so after two empty searches the next one becomes the answer."""
+    import agent_loop
+    from layla.tools.registry import TOOLS
+
+    queries = iter(["preferred editor", "editor preference", "which editor", "code editor", "ide", "vim or emacs"])
+
+    def keep_searching(*a, **k):
+        return {"action": "tool", "tool": "search_memories", "args": {"query": next(queries)}, "thought": None,
+                "objective_complete": False, "priority_level": "high"}
+
+    monkeypatch.setitem(TOOLS["search_memories"], "fn", lambda query="", n=8: {"ok": True, "memories": [], "count": 0})
+    _, result = _harness(monkeypatch, tmp_path, keep_searching)
+    acts = [s.get("action") for s in result.get("steps") or []]
+    ran = [s for s in result.get("steps") or [] if s.get("action") == "search_memories"]
+    assert ran and all((s.get("result") or {}).get("count") == 0 for s in ran), f"PROBE BROKEN: stub not used: {ran}"
+    assert len(ran) == 2, acts
+    assert acts[-1] == "reason" and result.get("status") == "finished", (result.get("status"), acts)
