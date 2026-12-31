@@ -730,6 +730,9 @@
                 <label style="display:inline-flex;align-items:center;gap:4px;font-size:0.72rem;border:1px solid var(--border-2);border-radius:7px;padding:4px 8px;cursor:pointer"><input type="radio" name="layla_theme" value="ivory" style="accent-color:var(--accent)" onchange="window.laylaApplyTheme&&window.laylaApplyTheme('ivory')"> Ivory</label>
                 <label style="display:inline-flex;align-items:center;gap:4px;font-size:0.72rem;border:1px solid var(--border-2);border-radius:7px;padding:4px 8px;cursor:pointer"><input type="radio" name="layla_theme" value="amber" style="accent-color:var(--accent)" onchange="window.laylaApplyTheme&&window.laylaApplyTheme('amber')"> Amber</label>
                 <label style="display:inline-flex;align-items:center;gap:4px;font-size:0.72rem;border:1px solid var(--border-2);border-radius:7px;padding:4px 8px;cursor:pointer"><input type="radio" name="layla_theme" value="aspectual" style="accent-color:var(--accent)" onchange="window.laylaApplyTheme&&window.laylaApplyTheme('aspectual')"> Aspectual</label>
+                <label style="display:inline-flex;align-items:center;gap:4px;font-size:0.72rem;border:1px solid var(--border-2);border-radius:7px;padding:4px 8px;cursor:pointer"><input type="radio" name="layla_theme" value="ash" style="accent-color:var(--accent)" onchange="window.laylaApplyTheme&&window.laylaApplyTheme('ash')"> Ash</label>
+                <label style="display:inline-flex;align-items:center;gap:4px;font-size:0.72rem;border:1px solid var(--border-2);border-radius:7px;padding:4px 8px;cursor:pointer"><input type="radio" name="layla_theme" value="synthwave" style="accent-color:var(--accent)" onchange="window.laylaApplyTheme&&window.laylaApplyTheme('synthwave')"> Synthwave</label>
+                <label style="display:inline-flex;align-items:center;gap:4px;font-size:0.72rem;border:1px solid var(--border-2);border-radius:7px;padding:4px 8px;cursor:pointer"><input type="radio" name="layla_theme" value="parchment" style="accent-color:var(--accent)" onchange="window.laylaApplyTheme&&window.laylaApplyTheme('parchment')"> Parchment</label>
                 <label style="display:inline-flex;align-items:center;gap:4px;font-size:0.72rem;border:1px solid var(--border-2);border-radius:7px;padding:4px 8px;cursor:pointer"><input type="radio" name="layla_theme" value="custom" style="accent-color:var(--accent)" onchange="window.laylaApplyTheme&&window.laylaApplyTheme('custom')"> ✎ Custom</label>
               </div>
             </div>
@@ -743,7 +746,14 @@
               <div style="padding:0 0 10px">
                 <p class="rta-muted" style="font-size:0.68rem;margin:0 0 8px">Pick colours — they apply live and switch you to the <strong>Custom</strong> theme. Saved to this browser.</p>
                 <div id="theme-builder-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:5px 14px"></div>
-                <button type="button" class="settings-save" id="theme-builder-reset" style="margin-top:10px">Reset to Gothic</button>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+                  <button type="button" class="settings-save" id="theme-builder-reset">Reset to Gothic</button>
+                  <button type="button" class="settings-save" id="theme-builder-export">Export / share</button>
+                  <button type="button" class="settings-save" id="theme-builder-import-btn">Import code</button>
+                  <button type="button" class="settings-save" id="theme-builder-copy" style="display:none">Copy</button>
+                </div>
+                <textarea id="theme-builder-io" spellcheck="false" placeholder="Export puts a share code + CSS here. To import, paste a layla:… code and press Import." style="width:100%;box-sizing:border-box;margin-top:8px;min-height:84px;font-family:var(--font-mono);font-size:0.66rem;line-height:1.4;background:var(--code-bg);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:7px;resize:vertical"></textarea>
+                <div id="theme-builder-io-msg" class="rta-muted" style="font-size:0.66rem;margin-top:3px"></div>
               </div>
             </details>
             <script>
@@ -781,10 +791,21 @@
               }
               if (document.readyState!=='loading') build(); else document.addEventListener('DOMContentLoaded', build);
               document.addEventListener('click', function(e){
-                if(e.target && e.target.id==='theme-builder-reset'){
+                if(!e.target || !e.target.id) return;
+                var io=document.getElementById('theme-builder-io'), msg=document.getElementById('theme-builder-io-msg'), cp=document.getElementById('theme-builder-copy');
+                if(e.target.id==='theme-builder-reset'){
                   if(window.laylaResetCustomTheme) window.laylaResetCustomTheme();
                   if(window.laylaApplyTheme) window.laylaApplyTheme('dark');
-                  reseed();
+                  reseed(); if(io) io.value=''; if(cp) cp.style.display='none'; if(msg) msg.textContent='';
+                } else if(e.target.id==='theme-builder-export'){
+                  if(window.laylaExportCustomTheme && io){ var r=window.laylaExportCustomTheme(); io.value=r.code+'\n\n'+r.css; if(cp) cp.style.display=''; if(msg) msg.textContent='Top line is the share code (paste it into Import elsewhere). The CSS below drops into layla-rebuild.css as a permanent theme.'; }
+                } else if(e.target.id==='theme-builder-import-btn'){
+                  var text=(io&&io.value)||''; var m=text.match(/layla:[A-Za-z0-9+/=]+/); var code=m?m[0]:text.trim();
+                  var ok=window.laylaImportCustomThemeCode && window.laylaImportCustomThemeCode(code);
+                  if(msg) msg.textContent = ok ? 'Imported — switched to your Custom theme.' : 'That code was not valid — paste a layla:… export code.';
+                  if(ok) reseed();
+                } else if(e.target.id==='theme-builder-copy'){
+                  if(io){ if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(io.value); } else { io.select(); try{document.execCommand('copy');}catch(_){} } if(msg) msg.textContent='Copied to clipboard.'; }
                 }
               });
               window.addEventListener('layla:theme', reseed);

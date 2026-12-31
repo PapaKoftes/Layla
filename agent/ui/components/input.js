@@ -305,13 +305,18 @@ try { window.laylaClearPendingImage = clearPendingImage; } catch (_) {}
 // Backward-compatible with the old 'light'/'dark' localStorage values.
 const THEME_CLASS = {
   dark: '', light: 'theme-light', obsidian: 'theme-obsidian',
-  ivory: 'theme-ivory', amber: 'theme-amber', aspectual: 'theme-aspectual', custom: 'theme-custom',
+  ivory: 'theme-ivory', amber: 'theme-amber', aspectual: 'theme-aspectual',
+  ash: 'theme-ash', synthwave: 'theme-synthwave', parchment: 'theme-parchment', custom: 'theme-custom',
 };
 const THEME_LABEL = {
   dark: 'Gothic Dark', light: 'Soft Day', obsidian: 'Obsidian',
-  ivory: 'Ivory', amber: 'Amber', aspectual: 'Aspectual', custom: 'Custom',
+  ivory: 'Ivory', amber: 'Amber', aspectual: 'Aspectual',
+  ash: 'Ash', synthwave: 'Synthwave', parchment: 'Parchment', custom: 'Custom',
 };
-const THEME_GLYPH = { dark: '◐', light: '☀', obsidian: '◑', ivory: '☼', amber: '◉', aspectual: '❈', custom: '✎' };
+const THEME_GLYPH = {
+  dark: '◐', light: '☀', obsidian: '◑', ivory: '☼', amber: '◉', aspectual: '❈',
+  ash: '◍', synthwave: '◆', parchment: '❧', custom: '✎',
+};
 const _THEME_CLASSES = Object.keys(THEME_CLASS).map(function (k) { return THEME_CLASS[k]; }).filter(Boolean);
 export const LAYLA_THEMES = Object.keys(THEME_CLASS);   // every selectable theme
 const CYCLE_THEMES = ['dark', 'light', 'obsidian'];      // the ◐ quick-cycle (the rest live in Settings)
@@ -353,10 +358,48 @@ export function resetCustomTheme() {
   applyCustomTheme({});
   return {};
 }
+
+// Only a bare CSS colour value may land in the injected rule — never arbitrary text, since
+// import codes are pasted/shared (untrusted). Blocks CSS-injection like "#fff;}body{display:none".
+const _COLOR_RE = /^#[0-9a-f]{3,8}$|^rgba?\([\d.,%\s/]+\)$|^hsla?\([\d.,%\s/]+\)$/i;
+
+/** Export the current custom palette (filling unset tokens from what's rendered) as CSS + a
+ *  portable base64 code others can paste back via importCustomThemeCode. */
+export function exportCustomTheme() {
+  const stored = getCustomTheme();
+  const cs = getComputedStyle(document.body);
+  const full = {};
+  CUSTOM_TOKENS.forEach(function (k) { full[k] = (stored[k] || cs.getPropertyValue(k).trim()); });
+  const css = 'body.theme-custom {\n' + CUSTOM_TOKENS.map(function (k) { return '  ' + k + ': ' + full[k] + ';'; }).join('\n') + '\n}';
+  let code = '';
+  try { code = 'layla:' + btoa(JSON.stringify(full)); } catch (_) {}
+  return { css: css, code: code, tokens: full };
+}
+
+/** Import a code from exportCustomTheme: only validated colour values are applied. Returns bool. */
+export function importCustomThemeCode(code) {
+  let raw = String(code || '').trim();
+  if (raw.indexOf('layla:') === 0) raw = raw.slice(6);
+  let obj = null;
+  try { obj = JSON.parse(atob(raw)); } catch (_) { return false; }
+  if (!obj || typeof obj !== 'object') return false;
+  const t = {};
+  CUSTOM_TOKENS.forEach(function (k) {
+    const v = obj[k];
+    if (typeof v === 'string' && _COLOR_RE.test(v.trim())) t[k] = v.trim();
+  });
+  if (!Object.keys(t).length) return false;
+  try { localStorage.setItem('layla_custom_theme', JSON.stringify(t)); } catch (_) {}
+  applyCustomTheme(t);
+  applyTheme('custom');
+  return true;
+}
+
 try {
   window.laylaGetCustomTheme = getCustomTheme; window.laylaSetCustomToken = setCustomToken;
   window.laylaResetCustomTheme = resetCustomTheme; window.laylaSeedCustomFromCurrent = seedCustomFromCurrent;
   window.laylaCustomTokens = CUSTOM_TOKENS;
+  window.laylaExportCustomTheme = exportCustomTheme; window.laylaImportCustomThemeCode = importCustomThemeCode;
 } catch (_) {}
 
 export function applyTheme(name) {
