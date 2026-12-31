@@ -239,32 +239,32 @@ def recommend_model_tier(ram_gb: float, vram_gb: float, gpu_vendor: str) -> dict
             "config": {"n_ctx": 8192, "n_gpu_layers": -1, "n_batch": 1024,
                        "completion_max_tokens": 512, "use_mmap": True},
             "model_tier": "large",
-            "suggestion": "Qwen2.5-72B-Instruct-Q4_K_M or Llama-3.3-70B-Instruct-Q4_K_M",
+            "suggestion": "Qwen2.5-72B-Instruct-abliterated-Q4_K_M or Hermes-3-Llama-3.1-70B-Uncensored-Q4_K_M",
         }
     if vram_gb >= 16 or (gpu_vendor == "none" and ram_gb >= 32):
         return {
             "config": {"n_ctx": 8192, "n_gpu_layers": -1, "n_batch": 512,
                        "completion_max_tokens": 512, "use_mmap": True},
             "model_tier": "medium-large",
-            "suggestion": "Qwen2.5-14B-Instruct-Q5_K_M or Mistral-NeMo-12B-Instruct-Q5_K_M",
+            "suggestion": "Qwen2.5-14B-Instruct-abliterated-Q5_K_M or Mistral-Nemo-Instruct-2407-Heretic-Q4_K_S",
         }
     if vram_gb >= 8 or (gpu_vendor == "none" and ram_gb >= 16):
         return {
             "config": {"n_ctx": 4096, "n_gpu_layers": -1, "n_batch": 512,
                        "completion_max_tokens": 384, "use_mmap": True},
             "model_tier": "medium",
-            "suggestion": "Qwen2.5-7B-Instruct-Q5_K_M or Llama-3.2-8B-Instruct-Q4_K_M",
+            "suggestion": "Qwen2.5-Coder-7B-Instruct-abliterated-Q5_K_M or Dolphin3.0-Llama3.1-8B-Q4_K_M",
         }
     if vram_gb >= 4 or (gpu_vendor == "none" and ram_gb >= 8):
         return {
             "config": {"n_ctx": 2048, "n_gpu_layers": 20, "n_batch": 256,
                        "completion_max_tokens": 256, "use_mmap": True},
             "model_tier": "small",
-            "suggestion": "Phi-3.5-mini-instruct-Q4_K_M or Llama-3.2-3B-Instruct-Q8_0",
+            "suggestion": "Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M or Qwen2.5-3B-Instruct-abliterated-Q4_K_M",
         }
     return {
         "config": {"n_ctx": 1024, "n_gpu_layers": 0, "n_batch": 128,
                    "completion_max_tokens": 256, "use_mmap": True},
         "model_tier": "tiny",
-        "suggestion": "Llama-3.2-1B-Instruct-Q8_0 or Phi-3.5-mini-Q4_K_M",
+        "suggestion": "Qwen2.5-Coder-1.5B-Instruct-abliterated-Q4_K_M or Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M",
     }

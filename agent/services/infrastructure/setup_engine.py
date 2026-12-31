@@ -77,18 +77,18 @@ def recommend_model(ram_gb: float, vram_gb: float, gpu_vendor: str) -> dict:
         return {
             "config": {"n_ctx": 4096, "n_gpu_layers": -1, "n_batch": 512, "completion_max_tokens": 384, "use_mmap": True},
             "model_tier": "medium",
-            "suggestion": "Qwen2.5-7B-Instruct-Q5_K_M or Llama-3.2-8B-Instruct-Q4_K_M",
+            "suggestion": "Qwen2.5-Coder-7B-Instruct-abliterated-Q5_K_M or Dolphin3.0-Llama3.1-8B-Q4_K_M",
         }
     if vram_gb >= 4 or (gpu_vendor == "none" and ram_gb >= 8):
         return {
             "config": {"n_ctx": 2048, "n_gpu_layers": 20, "n_batch": 256, "completion_max_tokens": 256, "use_mmap": True},
             "model_tier": "small",
-            "suggestion": "Phi-3.5-mini-instruct-Q4_K_M or Llama-3.2-3B-Instruct-Q8_0",
+            "suggestion": "Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M or Qwen2.5-3B-Instruct-abliterated-Q4_K_M",
         }
     return {
         "config": {"n_ctx": 1024, "n_gpu_layers": 0, "n_batch": 128, "completion_max_tokens": 256, "use_mmap": True},
         "model_tier": "tiny",
-        "suggestion": "Llama-3.2-1B-Instruct-Q8_0 or Phi-3.5-mini-Q4_K_M",
+        "suggestion": "Qwen2.5-Coder-1.5B-Instruct-abliterated-Q4_K_M or Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M",
     }
 
 
@@ -216,13 +216,13 @@ MODELS_CATALOG = [
         "desc": "Hermes NousResearch. Strong system-prompt adherence, great for aspect work.",
     },
     {
-        "key": "phi3-mini",
-        "name": "Phi-3 Mini 3.8B Q4_K_M",
-        "filename": "Phi-3-mini-4k-instruct-q4.gguf",
-        "url": "https://huggingface.co/microsoft/Phi-3-mini-4k-instruct-gguf/resolve/main/Phi-3-mini-4k-instruct-q4.gguf",
+        "key": "qwen2.5-coder-3b-abliterated",
+        "name": "Qwen2.5 Coder 3B abliterated Q4_K_M",
+        "filename": "Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M.gguf",
+        "url": "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-abliterated-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M.gguf",
         "size_gb": 2.2,
         "ram_gb": 4,
-        "desc": "Tiny but surprisingly good. For low-RAM systems (4 GB). Not uncensored.",
+        "desc": "Small and abliterated. For low-RAM systems (4 GB).",
     },
     {
         "key": "dolphin-llama3-70b",

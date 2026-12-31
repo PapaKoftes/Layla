@@ -18,65 +18,71 @@ Pick the right one for your hardware. Put the `.gguf` file in a `models/` folder
 
 ---
 
-## Tier 1 — Big GPU (16GB+ VRAM) or 48GB+ RAM
+**Every model here is uncensored**: jinx, abliterated (refusal direction removed), or an uncensored finetune
+(Dolphin, Hermes, Heretic). Layla's catalog (`agent/models/model_catalog.json`) holds only these, and the first-run
+picker downloads the best one that fits. A test (`test_only_uncensored_models_are_offered.py`) keeps stock models out.
 
-Best overall intelligence. Comparable to GPT-4 class outputs.
+How capable each tier feels in practice, measured: [docs/BACKEND_BENCHMARK_2026-12.md](docs/BACKEND_BENCHMARK_2026-12.md).
 
-| Model | Size | HuggingFace Link |
+## Tier 0 — NVIDIA Blackwell (RTX 50-series), 16 GB+ VRAM, 32 GB RAM — recommended
+
+The fastest and most capable setup Layla supports: finished 9 of 10 benchmark tasks at ~110 words/s. Runs on the
+**Basalt** engine, which Layla manages (`model_server_engine: "basalt"`).
+
+| Model | Size | Link |
 |---|---|---|
-| **Qwen2.5-72B-Instruct-Q4_K_M** | ~42 GB | [bartowski/Qwen2.5-72B-Instruct-GGUF](https://huggingface.co/bartowski/Qwen2.5-72B-Instruct-GGUF) |
-| **Llama-3.3-70B-Instruct-Q4_K_M** | ~43 GB | [bartowski/Llama-3.3-70B-Instruct-GGUF](https://huggingface.co/bartowski/Llama-3.3-70B-Instruct-GGUF) |
-| **DeepSeek-R1-Distill-Qwen-32B-Q4_K_M** *(reasoning)* | ~19 GB | [bartowski/DeepSeek-R1-Distill-Qwen-32B-GGUF](https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-32B-GGUF) |
+| **Qwen4-35B-A3B abliterated, NVFP4 Basalt pack** | 34.4 GB | [SC117/Qwen4-35B-A3B-abliterated-Basalt](https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-Basalt) (file `Qwen4-35B-A3B-abliterated-NVFP4.basalt`; check `SHA256SUMS.txt`) |
 
-**Uncensored picks (Tier 1):**
-| Model | Notes |
-|---|---|
-| [Dolphin-2.9-Llama3-70B-Q4_K_M](https://huggingface.co/mradermacher/dolphin-2.9-llama3-70b-GGUF) | Eric Hartford's uncensored finetune of Llama 3 70B |
-| [Hermes-3-Llama-3.1-70B-Q4_K_M](https://huggingface.co/bartowski/Hermes-3-Llama-3.1-70B-GGUF) | NousResearch Hermes 3, follows instructions well, minimal refusals |
+Other GPUs with 16 GB+ use the same model as a GGUF on **llama-server** (`model_server_engine: "llama_server"`):
+[SC117/Qwen4-35B-A3B-abliterated-UD-GGUF](https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-UD-GGUF), `UD-Q4_K_M` (2 files, 35 GB).
+llama-server keeps the experts in RAM, so it needs ~32 GB RAM. The in-process engine can't load Qwen4.
 
----
+## Tier 1 — Big GPU (24 GB+ VRAM) or 64 GB+ RAM
 
-## Tier 2 — Medium GPU (8–16GB VRAM) or 16–32GB RAM
-
-Sweet spot for most gaming PCs and workstations.
-
-| Model | Size | HuggingFace Link |
+| Model | Size | Link |
 |---|---|---|
-| **Qwen2.5-14B-Instruct-Q5_K_M** | ~10 GB | [bartowski/Qwen2.5-14B-Instruct-GGUF](https://huggingface.co/bartowski/Qwen2.5-14B-Instruct-GGUF) |
-| **Mistral-NeMo-12B-Instruct-Q5_K_M** | ~8 GB | [bartowski/Mistral-Nemo-Instruct-2407-GGUF](https://huggingface.co/bartowski/Mistral-Nemo-Instruct-2407-GGUF) |
-| **Gemma-2-9B-Instruct-Q5_K_M** | ~6.5 GB | [bartowski/gemma-2-9b-it-GGUF](https://huggingface.co/bartowski/gemma-2-9b-it-GGUF) |
-| **DeepSeek-Coder-V2-Lite-Q4_K_M** *(coding)* | ~9 GB | [bartowski/DeepSeek-Coder-V2-Lite-Instruct-GGUF](https://huggingface.co/bartowski/DeepSeek-Coder-V2-Lite-Instruct-GGUF) |
+| **Qwen2.5-72B-Instruct abliterated Q4_K_M** | 47 GB | [mradermacher/Qwen2.5-72B-Instruct-abliterated-GGUF](https://huggingface.co/mradermacher/Qwen2.5-72B-Instruct-abliterated-GGUF) |
+| **Hermes-3-Llama-3.1-70B-Uncensored Q4_K_M** | ~43 GB | [mradermacher/Hermes-3-Llama-3.1-70B-Uncensored-GGUF](https://huggingface.co/mradermacher/Hermes-3-Llama-3.1-70B-Uncensored-GGUF) |
+| **Qwen2.5-Coder-32B-Instruct abliterated Q4_K_M** *(coding)* | 19.9 GB | [bartowski/Qwen2.5-Coder-32B-Instruct-abliterated-GGUF](https://huggingface.co/bartowski/Qwen2.5-Coder-32B-Instruct-abliterated-GGUF) |
+| **Dolphin-2.9.1-Llama-3-70B Q4_K_M** | ~42 GB | [bartowski/dolphin-2.9.1-llama-3-70b-GGUF](https://huggingface.co/bartowski/dolphin-2.9.1-llama-3-70b-GGUF) |
 
-**Uncensored picks (Tier 2):**
-| Model | Notes |
-|---|---|
-| [Dolphin-2.9-Mistral-7B-Q5_K_M](https://huggingface.co/mradermacher/dolphin-2.9-mistral-7b-v2-GGUF) | Compact, capable, fully uncensored |
-| [Hermes-3-Llama-3.1-8B-Q5_K_M](https://huggingface.co/bartowski/Hermes-3-Llama-3.1-8B-GGUF) | Best small uncensored option |
+## Tier 2 — 12–16 GB VRAM or 32 GB RAM
 
----
-
-## Tier 3 — Small GPU (4–8GB VRAM) or 8–16GB RAM
-
-Lightweight, fast, surprisingly capable.
-
-| Model | Size | HuggingFace Link |
+| Model | Size | Link |
 |---|---|---|
-| **Qwen2.5-7B-Instruct-Q5_K_M** | ~5 GB | [bartowski/Qwen2.5-7B-Instruct-GGUF](https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF) |
-| **Llama-3.1-8B-Instruct-Q4_K_M** | ~5 GB | [bartowski/Meta-Llama-3.1-8B-Instruct-GGUF](https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF) |
-| **Phi-3.5-mini-instruct-Q4_K_M** | ~2.5 GB | [bartowski/Phi-3.5-mini-instruct-GGUF](https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF) |
-| **Qwen2.5-Coder-7B-Instruct-Q5_K_M** *(coding)* | ~5 GB | [bartowski/Qwen2.5-Coder-7B-Instruct-GGUF](https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF) |
+| **jinx-gpt-oss-20b Q4_K_M** (uncensored gpt-oss) | ~12 GB | [Jinx-org/Jinx-gpt-oss-20b-GGUF](https://huggingface.co/Jinx-org/Jinx-gpt-oss-20b-GGUF) |
+| **Qwen2.5-Coder-14B-Instruct abliterated Q4_K_M** *(coding)* | 9.0 GB | [bartowski/Qwen2.5-Coder-14B-Instruct-abliterated-GGUF](https://huggingface.co/bartowski/Qwen2.5-Coder-14B-Instruct-abliterated-GGUF) |
+| **Qwen2.5-14B-Instruct abliterated Q4_K_M** | 9.0 GB | [mradermacher/Qwen2.5-14B-Instruct-abliterated-GGUF](https://huggingface.co/mradermacher/Qwen2.5-14B-Instruct-abliterated-GGUF) |
+| **Mistral-Nemo-Instruct-2407 Heretic Q4_K_S** | ~7 GB | [mradermacher/Mistral-Nemo-Instruct-2407-Heretic-GGUF](https://huggingface.co/mradermacher/Mistral-Nemo-Instruct-2407-Heretic-GGUF) |
 
----
+## Tier 3 — 6–8 GB VRAM or 16 GB RAM
 
-## Tier 4 — CPU-only or very low RAM (4–8GB)
+Finished 9 of 10 benchmark tasks (stock weights of the same 7B) at ~50–60 words/s.
 
-Slow but it works. Great for testing or low-power devices.
-
-| Model | Size | HuggingFace Link |
+| Model | Size | Link |
 |---|---|---|
-| **Llama-3.2-3B-Instruct-Q8_0** | ~3.2 GB | [bartowski/Llama-3.2-3B-Instruct-GGUF](https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF) |
-| **Phi-3.5-mini-instruct-Q2_K** | ~1.5 GB | [bartowski/Phi-3.5-mini-instruct-GGUF](https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF) |
-| **Llama-3.2-1B-Instruct-Q8_0** | ~1.3 GB | [bartowski/Llama-3.2-1B-Instruct-GGUF](https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF) |
+| **Qwen2.5-Coder-7B-Instruct abliterated Q4_K_M** | 4.7 GB | [bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF](https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF) |
+| **Dolphin3.0-Llama3.1-8B Q4_K_M** | ~4.9 GB | [mradermacher/Dolphin3.0-Llama3.1-8B-GGUF](https://huggingface.co/mradermacher/Dolphin3.0-Llama3.1-8B-GGUF) |
+| **Hermes-3-Llama-3.1-8B Q4_K_M** | ~4.9 GB | [bartowski/Hermes-3-Llama-3.1-8B-GGUF](https://huggingface.co/bartowski/Hermes-3-Llama-3.1-8B-GGUF) |
+
+## Tier 4 — 4 GB VRAM or 8 GB RAM (CPU-only laptops)
+
+| Model | Size | Link |
+|---|---|---|
+| **Qwen2.5-Coder-3B-Instruct abliterated Q4_K_M** (lite default) | 1.9 GB | [bartowski/Qwen2.5-Coder-3B-Instruct-abliterated-GGUF](https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-abliterated-GGUF) |
+| **Qwen2.5-3B-Instruct abliterated Q4_K_M** | 1.9 GB | [mradermacher/Qwen2.5-3B-Instruct-abliterated-GGUF](https://huggingface.co/mradermacher/Qwen2.5-3B-Instruct-abliterated-GGUF) |
+
+## Tier 5 — 2–4 GB RAM (old laptop, Pi)
+
+| Model | Size | Link |
+|---|---|---|
+| **Qwen2.5-Coder-1.5B-Instruct abliterated Q4_K_M** | 1.1 GB | [bartowski/Qwen2.5-Coder-1.5B-Instruct-abliterated-GGUF](https://huggingface.co/bartowski/Qwen2.5-Coder-1.5B-Instruct-abliterated-GGUF) |
+| **TinyDolphin-2.8.1-1.1B Q4_K_M** | ~0.7 GB | [v8karlo/UNCENSORED-TinyDolphin-2.8.1-1.1b-Q4_K_M-GGUF](https://huggingface.co/v8karlo/UNCENSORED-TinyDolphin-2.8.1-1.1b-Q4_K_M-GGUF) |
+| **Qwen2.5-Coder-0.5B-Instruct abliterated Q4_K_M** (smallest) | 0.4 GB | [bartowski/Qwen2.5-Coder-0.5B-Instruct-abliterated-GGUF](https://huggingface.co/bartowski/Qwen2.5-Coder-0.5B-Instruct-abliterated-GGUF) |
+
+Abliterated models are third-party uploads. The links above are the most-downloaded abliterated GGUF of each
+model (bartowski, mradermacher, SC117), each built from huihui-ai's abliteration. Abliteration removes refusals;
+it can cost a little accuracy, which the benchmark doc tracks.
 
 ---
 

@@ -74,22 +74,22 @@ PURPOSE_MAP = {
 
 MODEL_RECOMMENDATIONS = {
     "gpu_high": {
-        "name": "Qwen2.5-14B-Q5_K_M",
+        "name": "Qwen2.5-14B-abliterated-Q5_K_M",
         "size_gb": 9.4,
         "description": "Best quality — your GPU can handle it",
     },
     "gpu_mid": {
-        "name": "Qwen2.5-7B-Q5_K_M",
+        "name": "Qwen2.5-Coder-7B-abliterated-Q5_K_M",
         "size_gb": 5.1,
         "description": "Great balance of quality and speed",
     },
     "gpu_low": {
-        "name": "Qwen2.5-3B-Q5_K_M",
+        "name": "Qwen2.5-Coder-3B-abliterated-Q5_K_M",
         "size_gb": 2.3,
         "description": "Fits your VRAM comfortably",
     },
     "cpu": {
-        "name": "Qwen2.5-3B-Q4_K_M",
+        "name": "Qwen2.5-Coder-3B-abliterated-Q4_K_M",
         "size_gb": 1.9,
         "description": "Optimised for CPU-only inference",
     },
@@ -323,7 +323,7 @@ def step_model(hw: dict[str, Any]) -> dict[str, Any]:
     print("    category + size. Benchmark numbers refine it only AFTER you measure on this box.")
     print("    - Speed: set benchmark_on_load: true and Layla times each model on load.")
     print("    - Coding pass@1: python scripts/benchmark_coding.py --model models/<file>.gguf")
-    print("    Default coder (Qwen2.5-Coder-3B Q4) recorded 100% pass@1 (10/10 core, 12/12 hard).")
+    print("    Default coder (Qwen2.5-Coder-3B abliterated Q4; stock weights) recorded 100% pass@1 (10/10 core, 12/12 hard).")
     print("    Full per-model reference + benchmarks: docs/MODELS.md")
     print()
 

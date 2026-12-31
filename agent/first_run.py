@@ -143,13 +143,13 @@ _MODELS_CATALOG = [
         "desc": "Hermes NousResearch. Strong system-prompt adherence, great for aspect work.",
     },
     {
-        "key": "phi3-mini",
-        "name": "Phi-3 Mini 3.8B Q4_K_M",
-        "filename": "Phi-3-mini-4k-instruct-q4.gguf",
-        "url": "https://huggingface.co/microsoft/Phi-3-mini-4k-instruct-gguf/resolve/main/Phi-3-mini-4k-instruct-q4.gguf",
+        "key": "qwen2.5-coder-3b-abliterated",
+        "name": "Qwen2.5 Coder 3B abliterated Q4_K_M",
+        "filename": "Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M.gguf",
+        "url": "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-abliterated-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M.gguf",
         "size_gb": 2.2,
         "ram_gb": 4,
-        "desc": "Tiny but surprisingly good. For low-RAM systems (4 GB). Not uncensored.",
+        "desc": "Tiny but surprisingly good. For low-RAM systems (4 GB). Abliterated.",
     },
     {
         "key": "dolphin-llama3-70b",

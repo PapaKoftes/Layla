@@ -1,6 +1,6 @@
 """One-command real-model capability eval for Layla.
 
-Boots a REAL Layla server against a tiny local GGUF (SmolLM2-360M-Q4_K_M — the same model
+Boots a REAL Layla server against a tiny local GGUF (Qwen2.5-Coder-0.5B abliterated Q4_K_M — the same model
 the golden-eval CI job uses), runs the extended golden set (qa / tool / grounding / memory)
 against the live endpoints, records a history row, prints a pass/fail summary, and tears
 everything down. Nothing here touches the operator's data: the server runs under a throwaway
@@ -41,8 +41,8 @@ CAPABILITIES_FILE = EVAL_DIR / "golden_capabilities.json"
 QA_FILE = EVAL_DIR / "golden_set.json"
 
 # The tiny CI model — catalog `name` and shipped filename.
-MODEL_CATALOG_NAME = "smolLM2-360M-Q4_K_M"
-MODEL_FILENAME = "SmolLM2-360M-Instruct-Q4_K_M.gguf"
+MODEL_CATALOG_NAME = "qwen2.5-coder-0.5b-abliterated-Q4_K_M"
+MODEL_FILENAME = "Qwen2.5-Coder-0.5B-Instruct-abliterated-Q4_K_M.gguf"
 
 
 # ── Isolation: config + data dir (never the operator's) ───────────────────────
