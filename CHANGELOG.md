@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Saving a chart, image, QR code, speech file, video frames or database backup no longer replaces a file without asking.** `plot_chart`, `plot_scatter`, `plot_histogram`, `tts_speak`, `image_resize`, `generate_qr`, `extract_frames` and `db_backup` keep an existing file unless the call says `overwrite=true`, and that waits for your approval. Without a path, each result gets a file name of its own.
 - **Those tools refuse a path outside the sandbox.** The three plot tools, `tts_speak` and `extract_frames` wrote anywhere; `image_resize` saved under a different name without saying so.
 - **`git_stash` asks before `push`, `pop` and `apply`**, which change your files. `list` is still free.
+- **`sql_query` can no longer reach files outside the sandbox.** With a DuckDB database, a query could read any file on the disk and create or replace files, without approval. A call now runs one `SELECT`, which can read files inside the sandbox only. `schema_introspect` opens DuckDB files the same way, because a view stored in one could do the reading.
+
+### Fixed
+- `sql_query` accepts `:memory:` again, and opens SQLite files with `#` or `%` in their name.
 
 ## [1.7.7] — 2026-12-31
 
