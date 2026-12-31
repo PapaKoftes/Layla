@@ -62,6 +62,23 @@ _ACTION_VERBS = (
 )
 
 
+# An explicit request to look in her memory. MEASURED (layla-bench, 12 backends, 31 runs): "Search your saved
+# memory for ... preferred editor" was answered with action="reason" every time: the search tools were offered,
+# but the "Conversation-first ... prefer reason" hint below won on every model. Lookups only: "remember that X"
+# is a save, not a search.
+_MEMORY_LOOKUP_RE = re.compile(
+    r"\b(?:search|check|look(?:\s+(?:in|through|at|into))?|query|find|scan|dig through)\b[^.?!\n]{0,40}?"
+    r"\b(?:memory|memories|saved notes|your notes|learnings)\b"
+    r"|\bwhat do you (?:remember|recall)\b"
+    r"|\bdo you (?:remember|recall)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_memory_lookup(text: str) -> bool:
+    return bool(_MEMORY_LOOKUP_RE.search(text or ""))
+
+
 @dataclass(frozen=True)
 class RouteDecision:
     task_type: TaskType
@@ -166,7 +183,12 @@ def route_intent(goal: str, context: str = "", workspace_root: str = "") -> Rout
             task_type = tt if tt in ("coding", "reasoning", "chat") else "default"
             conf = "medium"
 
-    if not has_workspace_signals:
+    if _is_memory_lookup(g) and not meta_self:
+        routing_hints.append(
+            "Route=memory_lookup: the operator asked you to look in your memory. Call search_memories (or "
+            "memory_search) first, then answer from what it returns; say so if it finds nothing."
+        )
+    elif not has_workspace_signals:
         routing_hints.append("Conversation-first: when no workspace signals are present, prefer action=\"reason\".")
 
     if multi_intent:
