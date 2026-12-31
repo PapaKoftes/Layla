@@ -344,7 +344,7 @@ systemd-run --user -p MemoryMax=8G -p CPUQuota=200% \
 
 ```bash
 docker build -t layla:local .
-docker run --cpus=4 --memory=8g -p 8000:8000 \
+docker run --cpus=4 --memory=8g -p 127.0.0.1:8000:8000 \
   -v layla-models:/app/models -v layla-data:/app/data \
   -v /your/workspace:/data/workspace:rw \
   layla:local

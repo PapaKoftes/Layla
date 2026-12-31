@@ -32,7 +32,7 @@ TOOLS = {
         "description": "Search arXiv for academic papers by topic, author, or keyword.",
     },
     "http_request": {
-        "dangerous": False, "require_approval": False, "risk_level": "low", "concurrency_safe": True,
+        "dangerous": True, "require_approval": True, "risk_level": "medium",
         "category": "web",
         "description": "Send a custom HTTP request (GET/POST/PUT/DELETE) with headers and body.",
     },

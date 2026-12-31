@@ -37,7 +37,7 @@ TOOLS = {
         "description": "Push local commits to the remote repository.",
     },
     "git_pull": {
-        "dangerous": False, "require_approval": False, "risk_level": "low",
+        "dangerous": True, "require_approval": True, "risk_level": "medium",
         "category": "git",
         "description": "Fetch and merge changes from the remote branch into the current branch.",
     },

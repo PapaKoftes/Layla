@@ -805,7 +805,7 @@ _EXTENDED_TOOLS = frozenset({
 _RUN_CLASS_INTENTS = frozenset({
     "fabrication_assist_run", "shell_session_start", "shell_session_manage",
     "run_tests", "pip_install", "docker_run",
-    "git_push", "git_clone", "git_worktree_add",
+    "git_push", "git_pull", "git_clone", "git_worktree_add", "http_request",
     "geometry_execute_program", "generate_gcode", "github_pr", "send_email",
     # run_skill_pack executes a third-party pack's Python entry point at the
     # operator's full privilege — the most literally run-class tool there is. It

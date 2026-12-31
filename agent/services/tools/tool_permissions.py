@@ -23,13 +23,13 @@ _WRITE_TOOLS = frozenset({
     "write_file", "write_files_batch", "apply_patch", "replace_in_file", "search_replace",
     "rename_symbol", "code_format", "write_csv", "create_svg", "create_mermaid",
     "notebook_edit_cell", "generate_gcode", "geometry_execute_program", "clipboard_write",
-    "calendar_add_event",
+    "calendar_add_event", "extract_archive", "create_archive", "merge_pdf",
 })
 _EXEC_TOOLS = frozenset({
     "shell", "shell_session_start", "run_python", "run_tests", "pip_install", "docker_run",
     "git_commit", "git_push", "git_revert", "git_clone", "git_worktree_add", "git_worktree_remove",
     "github_pr", "send_email", "send_webhook", "discord_send", "mcp_tools_call", "browser_click", "browser_fill",
-    "run_skill_pack",
+    "run_skill_pack", "http_request", "git_pull",
 })
 
 

@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **A website open in your browser can no longer control Layla.** Any page could send her requests, enough to switch off `safe_mode` and turn on `tool_approval_bypass`. Requests and sockets from other sites are now refused; a site you named in `remote_cors_origins` still works.
+- **With remote access off, only this computer gets an answer.** The autostart task and the Windows service listen on the whole network, and another device could get in without a login by faking one header.
+- **Docker publishes the port to this computer only** (`127.0.0.1:8000:8000`). To reach it from elsewhere, set up remote access first.
+- **More tools ask first:** `http_request`, `git_pull`, `extract_archive`, `create_archive` and `merge_pdf`. They could send data out, bring in remote code or overwrite files without approval. They can no longer be scheduled. Reading a page with `fetch_url` still needs no approval.
+- **Git tools refuse values that git would read as options**, such as a remote that names a program to run.
 - **Only this computer can change reserved and switched-off tools.** `PUT /aspects/tool-locks` lacked the local-only check, so with remote access on and that address allowed, a signed-in remote caller could switch a denied tool back on.
 - **Remote access can no longer choose the program Layla launches or the file she loads as her model** (`model_server_dir`, `model_server_model`, `model_server_engine`, `models_dir`, `model_filename`), **or send conversations and memory to another server** (`llama_server_url`, `elasticsearch_url`, `discord_webhook_url`). These settings now change only from the machine Layla runs on.
 

@@ -6,7 +6,8 @@ services:
     image: layla:local
     container_name: layla-agent
     ports:
-      - "8000:8000"
+      # This machine only: Layla has no login until remote access is set up (docs/REMOTE_ARCHITECTURE.md).
+      - "127.0.0.1:8000:8000"
     volumes:
       # Mount your GGUF model directory
       - ./models:/app/models:ro

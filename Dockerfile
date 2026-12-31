@@ -24,6 +24,8 @@ WORKDIR /app/agent
 # The app resolves all of these from LAYLA_DATA_DIR (db_connection.py / runtime_safety.py);
 # the old LAYLA_DB_PATH was read nowhere, so the DB silently landed outside the volume.
 ENV LAYLA_DATA_DIR=/app/data
+# Callers reach a container over its own network, never loopback. Publish the port as 127.0.0.1:8000:8000.
+ENV LAYLA_IN_CONTAINER=1
 
 EXPOSE 8000
 
