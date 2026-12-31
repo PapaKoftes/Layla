@@ -1,6 +1,7 @@
 """Update Layla when installed from a release ZIP (no git). Dev installs keep using `auto_updater.apply_update` (git pull)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -19,7 +20,7 @@ def is_installed_mode() -> bool:
 
 
 def install_root() -> Path:
-    """Directory containing `agent/` (repo root in dev, e.g. ``C:\\Program Files\\Layla`` when packaged)."""
+    """Directory containing `agent/` (repo root in dev, ``%LOCALAPPDATA%\\Programs\\Layla`` when packaged)."""
     raw = (os.environ.get("LAYLA_INSTALL_ROOT") or "").strip()
     if raw:
         return Path(raw).expanduser().resolve()
@@ -63,6 +64,33 @@ def _pick_zip_asset(assets: list, *, preferred_version: str = "") -> dict | None
             1 if "agent" in name else 0,
         )
     return sorted(zips, key=_score, reverse=True)[0]
+
+
+def _expected_sha256(assets: list, name: str) -> str:
+    """The SHA256 the release lists for ``name`` in its SHA256SUMS.txt (written by build_installer.ps1), or ""."""
+    sums = next((a for a in (assets or []) if str(a.get("name", "")) == "SHA256SUMS.txt"), None)
+    if not sums or not sums.get("browser_download_url"):
+        return ""
+    try:
+        req = Request(str(sums["browser_download_url"]), headers={"User-Agent": "layla-local-updater"})
+        with urlopen(req, timeout=60) as resp:
+            text = resp.read(65536).decode("utf-8", "replace")
+    except Exception as e:
+        logger.warning("SHA256SUMS.txt fetch failed: %s", e)
+        return ""
+    for line in text.splitlines():
+        parts = line.strip().split()
+        if len(parts) == 2 and parts[1].lstrip("*") == name and len(parts[0]) == 64:
+            return parts[0].lower()
+    return ""
+
+
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def assert_zip_extract_safe(zf: zipfile.ZipFile, dest: Path) -> None:
@@ -121,6 +149,10 @@ def apply_release_update() -> dict:
         return {"ok": False, "error": "agent_dir_not_found"}
 
     url = str(asset["browser_download_url"])
+    # The zip replaces Layla's own code, so it must match the checksum the release build listed for it.
+    expected = _expected_sha256(payload.get("assets") or [], str(asset.get("name") or ""))
+    if not expected:
+        return {"ok": False, "error": "no_checksum_for_update_zip"}
     data_dir = rs.resolve_layla_data_dir()
     staging_parent = (data_dir or dest_agent.parent) / "updates"
     staging_parent.mkdir(parents=True, exist_ok=True)
@@ -132,6 +164,11 @@ def apply_release_update() -> dict:
             shutil.copyfileobj(resp, out)
     except Exception as e:
         return {"ok": False, "error": f"download_failed: {e}"}
+    got = _file_sha256(zpath)
+    if got != expected:
+        zpath.unlink(missing_ok=True)
+        logger.error("update zip checksum mismatch: expected %s, got %s", expected, got)
+        return {"ok": False, "error": "update_zip_checksum_mismatch"}
 
     try:
         with tempfile.TemporaryDirectory() as td:
@@ -178,7 +215,7 @@ def apply_release_update() -> dict:
                     try:
                         shutil.copy2(Path(root) / fn, target_dir / fn)
                     except PermissionError as pe:
-                        return {"ok": False, "error": f"permission_denied: {pe}", "hint": "Run Layla as Administrator or re-run the installer update."}
+                        return {"ok": False, "error": f"permission_denied: {pe}", "hint": "This Layla was installed for all users (Program Files). Run the new installer to update it."}
     finally:
         try:
             zpath.unlink(missing_ok=True)

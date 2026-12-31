@@ -31,9 +31,9 @@ function Find-InstallRoot {
   if ($InstallRoot) { return $InstallRoot }
   if ($env:LAYLA_INSTALL_ROOT -and (Test-Path $env:LAYLA_INSTALL_ROOT)) { return $env:LAYLA_INSTALL_ROOT }
   foreach ($c in @(
+      (Join-Path $env:LOCALAPPDATA "Programs\Layla"),
       (Join-Path ${env:ProgramFiles} "Layla"),
-      (Join-Path ${env:ProgramFiles(x86)} "Layla"),
-      (Join-Path $env:LOCALAPPDATA "Programs\Layla"))) {
+      (Join-Path ${env:ProgramFiles(x86)} "Layla"))) {
     if ($c -and (Test-Path (Join-Path $c "agent\main.py"))) { return $c }
   }
   return $null
@@ -42,7 +42,7 @@ function Find-InstallRoot {
 $root = Find-InstallRoot
 if (-not $root) {
   Write-Host "Could not find your Layla install. Re-run with -InstallRoot pointing at the folder that" -ForegroundColor Yellow
-  Write-Host "contains 'agent\main.py' (e.g. 'C:\Program Files\Layla')." -ForegroundColor Yellow
+  Write-Host "contains 'agent\main.py' (e.g. '%LOCALAPPDATA%\Programs\Layla')." -ForegroundColor Yellow
   exit 1
 }
 $agent = Join-Path $root "agent"

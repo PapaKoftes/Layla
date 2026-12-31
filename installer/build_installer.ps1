@@ -186,14 +186,23 @@ try {
   $outDir = Join-Path $PSScriptRoot "output"
   if (Test-Path $outDir) {
     $setup = Join-Path $outDir ("Layla-Setup-" + $ver + ".exe")
-    if (Test-Path $setup) {
-      $hash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLower()
-      $sumFile = Join-Path $outDir "SHA256SUMS.txt"
-      ($hash + "  " + (Split-Path -Leaf $setup)) | Set-Content -Path $sumFile -Encoding ASCII
-      Write-Host "==> SHA256: $hash"
+    # The in-app updater (agent/services/infrastructure/release_updater.py) downloads this zip and merges its
+    # agent/ tree. Same committed tree as the installer payload (git archive = allowlist, no operator state).
+    $agentZip = Join-Path $outDir ("Layla-agent-" + $ver + ".zip")
+    & git -C $Root archive --format=zip -o $agentZip HEAD agent
+    if ($LASTEXITCODE -ne 0) { throw "git archive of agent/ failed - the update zip must come from a committed tree." }
+    $sums = @()
+    foreach ($f in @($setup, $agentZip)) {
+      if (Test-Path $f) {
+        $hash = (Get-FileHash -Algorithm SHA256 $f).Hash.ToLower()
+        $sums += ($hash + "  " + (Split-Path -Leaf $f))
+        Write-Host ("==> SHA256 {0}: {1}" -f (Split-Path -Leaf $f), $hash)
+      }
     }
+    $sums | Set-Content -Path (Join-Path $outDir "SHA256SUMS.txt") -Encoding ASCII
   }
 } catch {
-  Write-Warning "Checksum generation failed: $_"
+  # Not a warning: a release without the update zip or its checksum leaves every install unable to update.
+  throw "Update zip / checksum generation failed: $_"
 }
 Write-Host "Done."

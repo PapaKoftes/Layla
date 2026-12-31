@@ -18,9 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Telegram, Slack and Discord bots answer only people you allow.** With no allowlist and no pairing code, a bot answered anyone who found it, and that person could drive your Layla. Now it answers no one and tells each person their id (for example `telegram:123`), so you can add it to `transport_allowlist`. To open a bot to everyone, set `transport_open_to_anyone: true`. The old `transport_require_allowlist` setting is no longer read, because the settings template had written it as `false` into every install.
+- **In-app updates check what they download.** The updater installs a release's code only if its SHA256 matches the one the release build listed in `SHA256SUMS.txt`.
 - **`sql_query` can no longer reach files outside the sandbox.** With a DuckDB database, a query could read any file on the disk and create or replace files, without approval. A call now runs one `SELECT`, which can read files inside the sandbox only. `schema_introspect` opens DuckDB files the same way, because a view stored in one could do the reading.
 
 ### Changed
+- **In-app updates work.** Releases now include `Layla-agent-<version>.zip`, the file the updater looks for; before, every update failed with "no zip asset". A release missing the installer, the update zip or the checksums now fails to publish instead of going out incomplete.
+- **The installer needs no administrator permission.** It installs for you only, in `%LOCALAPPDATA%\Programs\Layla`, so Layla can update her own files. "Install for all users" (Program Files, needs admin) is still offered in the installer.
 - **The default model now scales with your GPU.** With a GPU, setup picks the largest coding model that fits in its memory: 7B on 8 GB, 14B on 16 GB, DeepSeek-Coder-V2-Lite on 24 GB, 32B on 48 GB. Before, any GPU got a 7B at most. Without a GPU it is still the 3B, which stays quick.
 - **One list of models.** The installer, the command-line setup, the web setup and the startup log all name the same model, from the catalog. Four other model lists are gone; one of them suggested files that were not in the catalog, so there was nothing to download.
 

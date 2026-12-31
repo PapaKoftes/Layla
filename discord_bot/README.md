@@ -134,7 +134,7 @@ pip install -r discord_bot/requirements.txt
 Same policy as `transports/README.md`:
 - `LAYLA_TRANSPORT_ALLOWLIST` — comma-separated Discord user IDs
 - `LAYLA_TRANSPORT_PAIRING_SECRET` — users must `/pair <secret>` once
-- `transport_require_allowlist` in `runtime_config.json` — deny all if not configured
+- With neither set, the bot answers no one and tells each person their id. `transport_open_to_anyone: true` opens it to everyone.
 
 ---
 

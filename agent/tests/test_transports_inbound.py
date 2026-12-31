@@ -42,8 +42,7 @@ def _open_security(monkeypatch):
         lambda: {
             "allowlist": set(),
             "pairing_secret": "",
-            "transport_require_allowlist": False,
-            "misconfigured": False,
+            "open_to_anyone": True,
         },
     )
 
@@ -55,8 +54,7 @@ def _allowlist_only(monkeypatch, allowlist):
         lambda: {
             "allowlist": set(allowlist),
             "pairing_secret": "",
-            "transport_require_allowlist": False,
-            "misconfigured": False,
+            "open_to_anyone": False,
         },
     )
 

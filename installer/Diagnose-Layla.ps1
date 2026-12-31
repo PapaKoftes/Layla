@@ -9,7 +9,7 @@ $ErrorActionPreference = "Continue"
 function Find-Root {
   if ($InstallRoot) { return $InstallRoot }
   if ($env:LAYLA_INSTALL_ROOT -and (Test-Path (Join-Path $env:LAYLA_INSTALL_ROOT "agent\main.py"))) { return $env:LAYLA_INSTALL_ROOT }
-  foreach ($c in @((Join-Path ${env:ProgramFiles} "Layla"), (Join-Path $env:LOCALAPPDATA "Programs\Layla"))) {
+  foreach ($c in @((Join-Path $env:LOCALAPPDATA "Programs\Layla"), (Join-Path ${env:ProgramFiles} "Layla"))) {
     if ($c -and (Test-Path (Join-Path $c "agent\main.py"))) { return $c }
   }
   return $null

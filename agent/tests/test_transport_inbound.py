@@ -35,8 +35,7 @@ def test_allowlist_allows_matching_id(isolated_repo_root, monkeypatch):
         lambda: {
             "allowlist": {"99", "telegram:100"},
             "pairing_secret": "",
-            "transport_require_allowlist": False,
-            "misconfigured": False,
+            "open_to_anyone": False,
         },
     )
     assert tb.check_transport_inbound("telegram", "99", "hi")[0] is True
@@ -51,8 +50,7 @@ def test_pairing_then_chat(isolated_repo_root, monkeypatch):
         lambda: {
             "allowlist": set(),
             "pairing_secret": "sekret",
-            "transport_require_allowlist": False,
-            "misconfigured": False,
+            "open_to_anyone": False,
         },
     )
     ok, msg = tb.check_transport_inbound("slack", "7", "/pair wrong")
@@ -64,16 +62,21 @@ def test_pairing_then_chat(isolated_repo_root, monkeypatch):
     assert tb.check_transport_inbound("slack", "7", "hello")[0] is True
 
 
-def test_misconfigured_denies_all(monkeypatch):
-    monkeypatch.setattr(
-        tb,
-        "get_inbound_transport_security",
-        lambda: {
-            "allowlist": set(),
-            "pairing_secret": "",
-            "transport_require_allowlist": True,
-            "misconfigured": True,
-        },
-    )
-    ok, msg = tb.check_transport_inbound("telegram", "1", "hi")
-    assert ok is False and msg and "misconfigured" in msg.lower()
+@pytest.mark.parametrize("cfg, answered", [
+    ({}, False),                                          # fresh install: nobody named yet
+    ({"transport_require_allowlist": False}, False),      # what the settings template wrote into every install
+    ({"transport_open_to_anyone": "true"}, False),        # only a real true opens it
+    ({"transport_open_to_anyone": True}, True),           # the operator chose an open bot
+])
+def test_a_bot_with_no_allowlist_answers_only_if_the_operator_opened_it(isolated_repo_root, monkeypatch, cfg, answered):
+    """A public bot is easy to find. With no allowlist and no pairing code it answered anyone, so a stranger
+    could drive the operator's Layla. Reads the real config path, not a stubbed policy."""
+    import runtime_safety
+
+    monkeypatch.delenv("LAYLA_TRANSPORT_ALLOWLIST", raising=False)
+    monkeypatch.delenv("LAYLA_TRANSPORT_PAIRING_SECRET", raising=False)
+    monkeypatch.setattr(runtime_safety, "load_config", lambda: dict(cfg))
+    ok, msg = tb.check_transport_inbound("telegram", "4242", "hi")
+    assert ok is answered, (cfg, msg)
+    if not answered:
+        assert "telegram:4242" in (msg or ""), msg   # the refused person learns the id the operator must add

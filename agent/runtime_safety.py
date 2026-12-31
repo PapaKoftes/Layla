@@ -1105,7 +1105,7 @@ def load_config() -> dict:
             "slack_app_token": None,
             "telegram_bot_token": None,
             "transport_allowlist": "",
-            "transport_require_allowlist": False,
+            "transport_open_to_anyone": False,  # false: chat bridges answer only the allowlist / paired users
             "external_gateway_url": None,
             "sandbox_python_memory_limit_mb": 0,
             "max_chars_per_source": 500,
