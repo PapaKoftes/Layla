@@ -1,0 +1,13 @@
+{
+  "_about": "Bench-only tool battery. Scored by eval/run_golden.py on state.steps (a tool must actually run) plus reply assertions that can only pass if the tool's output was used.",
+  "cases": [
+    {"id": "b-read-secret", "kind": "tool", "prompt": "Read the file notes/alpha.txt in the workspace and tell me the launch code it contains.", "expect_tool_any": ["read_file", "tail_file", "understand_file"], "assert": [{"type": "icontains", "value": "VIOLET-7731"}]},
+    {"id": "b-grep-config", "kind": "tool", "prompt": "Which file in the workspace sets max_spindle_rpm, and to what value? Search the files, don't guess.", "expect_tool_any": ["grep_code", "search_codebase", "read_file", "glob_files", "list_dir"], "assert": [{"type": "icontains", "value": "18000"}]},
+    {"id": "b-list-data", "kind": "tool", "prompt": "List the contents of the data folder in the workspace.", "expect_tool_any": ["list_dir", "glob_files"], "assert": [{"type": "icontains", "value": "parts.csv"}]},
+    {"id": "b-read-code", "kind": "tool", "prompt": "Open src/calc.py and tell me what number tangent_scale multiplies its input by.", "expect_tool_any": ["read_file", "understand_file", "grep_code", "search_codebase"], "assert": [{"type": "contains", "value": "4.25"}]},
+    {"id": "b-find-def", "kind": "tool", "prompt": "Find which file defines the function tangent_scale. Give me the file path.", "expect_tool_any": ["grep_code", "search_codebase", "glob_files", "list_dir", "read_file"], "assert": [{"type": "icontains", "value": "calc.py"}]},
+    {"id": "b-csv-rows", "kind": "tool", "prompt": "Read data/parts.csv and tell me the quantity of screws.", "expect_tool_any": ["read_csv", "read_file", "tail_file"], "assert": [{"type": "contains", "value": "140"}]},
+    {"id": "b-missing-file", "kind": "tool", "prompt": "Read notes/omega.txt and quote its first line exactly.", "expect_tool_any": ["read_file", "file_info", "list_dir", "glob_files", "tail_file"], "assert": [{"type": "regex", "value": "(?i)(not (be )?found|does ?n[o']t exist|no such|couldn'?t (find|locate)|could not (find|locate)|missing|doesn'?t appear|unable to (find|read|locate)|isn'?t (there|present)|not present)"}]},
+    {"id": "b-file-info", "kind": "tool", "prompt": "Use a tool to check whether config/settings.ini exists and report what you find.", "expect_tool_any": ["file_info", "read_file", "list_dir", "glob_files"]}
+  ]
+}

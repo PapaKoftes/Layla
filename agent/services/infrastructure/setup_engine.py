@@ -16,79 +16,79 @@ import runtime_safety as _rs
 logger = logging.getLogger("layla")
 
 
-def detect_ram_gb() -> float:
-    try:
-        import psutil
+_VENDOR_BY_BACKEND = {"cuda": "nvidia", "rocm": "amd", "metal": "apple"}
 
-        return round(psutil.virtual_memory().total / (1024**3), 1)
+
+def detect_ram_gb() -> float:
+    """Total RAM in GB, from the one hardware probe (services/infrastructure/hardware_detect)."""
+    try:
+        from services.infrastructure.hardware_detect import detect_hardware
+
+        return float(detect_hardware().get("ram_gb") or 0.0)
     except Exception:
         return 0.0
 
 
 def detect_gpu() -> tuple[str, float]:
-    """
-    Best-effort GPU detection.
-    Returns: (vendor, vram_gb)
-    """
+    """(vendor, vram_gb), vendor 'nvidia' | 'amd' | 'apple' | 'none'. From the one hardware probe.
+
+    hardware_detect leaves gpu_vendor empty on a CUDA card (RTX 5060 Ti: None), so the vendor follows the
+    acceleration backend. This module used to parse nvidia-smi / rocm-smi itself, a second weaker probe."""
     try:
-        import subprocess
+        from services.infrastructure.hardware_detect import detect_hardware
 
-        # NVIDIA: nvidia-smi
-        try:
-            out = subprocess.check_output(
-                ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
-                stderr=subprocess.DEVNULL,
-                text=True,
-                timeout=2,
-            ).strip()
-            if out:
-                mb = float(out.splitlines()[0].strip())
-                return "nvidia", round(mb / 1024.0, 1)
-        except Exception:
-            pass
-
-        # AMD ROCm: rocm-smi (best effort; often absent)
-        try:
-            out = subprocess.check_output(["rocm-smi", "--showmeminfo", "vram"], stderr=subprocess.DEVNULL, text=True, timeout=2)
-            for line in out.splitlines():
-                if "vram total" in line.lower() and ":" in line:
-                    raw = line.split(":", 1)[1].strip().split()[0]
-                    mb = float(raw)
-                    return "amd", round(mb / 1024.0, 1)
-        except Exception:
-            pass
+        h = detect_hardware()
+        backend = str(h.get("acceleration_backend") or "none").lower()
+        vendor = str(h.get("gpu_vendor") or _VENDOR_BY_BACKEND.get(backend, "none")).lower()
+        return vendor, float(h.get("vram_gb") or 0.0)
     except Exception:
-        pass
-    return "none", 0.0
+        return "none", 0.0
+
+
+def _catalog_pick(ram_gb: float, vram_gb: float, gpu_vendor: str) -> str:
+    """The model the installer would download for this hardware (install.model_selector.recommend_kit)."""
+    try:
+        from install.model_selector import recommend_kit
+
+        gpu = gpu_vendor not in ("", "none") and vram_gb > 0
+        hw = {"ram_gb": ram_gb, "vram_gb": vram_gb if gpu else 0.0,
+              "acceleration_backend": {"nvidia": "cuda", "amd": "rocm", "apple": "metal"}.get(gpu_vendor, "none"),
+              "gpu_name": gpu_vendor if gpu else "none"}
+        m = (recommend_kit(hw, domain="coding", prefer="balanced") or {}).get("primary") or {}
+        return str(m.get("filename") or m.get("name") or "")
+    except Exception:
+        return ""
 
 
 def recommend_model(ram_gb: float, vram_gb: float, gpu_vendor: str) -> dict:
     """
-    Hardware-aware recommendation of a single-model config slice + a human suggestion string.
+    Hardware-aware config slice + the model to use. The model is the catalog's pick (the one the installer
+    downloads), so the setup screen never names a model that is not in the uncensored catalog.
     """
     gpu_vendor = (gpu_vendor or "none").lower().strip()
+    pick = _catalog_pick(ram_gb, vram_gb, gpu_vendor)
     if ram_gb >= 48 or vram_gb >= 24:
         return {
             "config": {"n_ctx": 8192, "n_gpu_layers": -1, "n_batch": 1024, "completion_max_tokens": 512, "use_mmap": True},
             "model_tier": "large",
-            "suggestion": "Dolphin Llama3 70B Q2_K (or better) if you have the RAM/VRAM",
+            "suggestion": pick,
         }
     if ram_gb >= 16 or vram_gb >= 10:
         return {
             "config": {"n_ctx": 4096, "n_gpu_layers": -1, "n_batch": 512, "completion_max_tokens": 384, "use_mmap": True},
             "model_tier": "medium",
-            "suggestion": "Qwen2.5-7B-Instruct-Q5_K_M or Llama-3.2-8B-Instruct-Q4_K_M",
+            "suggestion": pick,
         }
     if vram_gb >= 4 or (gpu_vendor == "none" and ram_gb >= 8):
         return {
             "config": {"n_ctx": 2048, "n_gpu_layers": 20, "n_batch": 256, "completion_max_tokens": 256, "use_mmap": True},
             "model_tier": "small",
-            "suggestion": "Phi-3.5-mini-instruct-Q4_K_M or Llama-3.2-3B-Instruct-Q8_0",
+            "suggestion": pick,
         }
     return {
         "config": {"n_ctx": 1024, "n_gpu_layers": 0, "n_batch": 128, "completion_max_tokens": 256, "use_mmap": True},
         "model_tier": "tiny",
-        "suggestion": "Llama-3.2-1B-Instruct-Q8_0 or Phi-3.5-mini-Q4_K_M",
+        "suggestion": pick,
     }
 
 
@@ -216,13 +216,13 @@ MODELS_CATALOG = [
         "desc": "Hermes NousResearch. Strong system-prompt adherence, great for aspect work.",
     },
     {
-        "key": "phi3-mini",
-        "name": "Phi-3 Mini 3.8B Q4_K_M",
-        "filename": "Phi-3-mini-4k-instruct-q4.gguf",
-        "url": "https://huggingface.co/microsoft/Phi-3-mini-4k-instruct-gguf/resolve/main/Phi-3-mini-4k-instruct-q4.gguf",
+        "key": "qwen2.5-coder-3b-abliterated",
+        "name": "Qwen2.5 Coder 3B abliterated Q4_K_M",
+        "filename": "Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M.gguf",
+        "url": "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-abliterated-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M.gguf",
         "size_gb": 2.2,
         "ram_gb": 4,
-        "desc": "Tiny but surprisingly good. For low-RAM systems (4 GB). Not uncensored.",
+        "desc": "Small and abliterated. For low-RAM systems (4 GB).",
     },
     {
         "key": "dolphin-llama3-70b",

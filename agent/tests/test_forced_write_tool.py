@@ -114,3 +114,53 @@ def test_no_workspace_on_the_request_means_the_default_sandbox(tmp_path, monkeyp
     assert forced_first_tool(msg, allow_write=False, valid_tools=TOOLS, steps=[], workspace_root="") == "read_file"
     assert forced_first_tool("What is in missing.txt?", allow_write=False, valid_tools=TOOLS, steps=[],
                              workspace_root="") is None
+
+
+_MEM_TOOLS = frozenset({"reason", "think", "search_memories", "memory_search", "read_file", "list_dir"})
+
+
+@pytest.mark.parametrize("msg", [
+    "Search your saved memory for anything you know about the operator's preferred editor and report back.",
+    "Do you remember what I said about the deadline?",
+    "[Active workspace: C:/proj]\nCheck your memories for my dog's name",
+])
+def test_memory_lookup_forces_search_memories(msg):
+    assert forced_first_tool(msg, allow_write=False, valid_tools=_MEM_TOOLS, steps=[]) == "search_memories"
+
+
+def test_memory_lookup_falls_back_to_memory_search_and_only_first_decision():
+    msg = "Search your memory for the codename"
+    tools = _MEM_TOOLS - {"search_memories"}
+    assert forced_first_tool(msg, allow_write=False, valid_tools=tools, steps=[]) == "memory_search"
+    done = [{"action": "search_memories"}]
+    assert forced_first_tool(msg, allow_write=False, valid_tools=_MEM_TOOLS, steps=done) is None
+    assert forced_first_tool("What is virtual memory?", allow_write=False, valid_tools=_MEM_TOOLS, steps=[]) is None
+
+
+_SEARCH_TOOLS = frozenset({"reason", "think", "grep_code", "search_codebase", "read_file", "search_memories"})
+
+
+@pytest.mark.parametrize("msg", [
+    "Which file in the workspace sets max_spindle_rpm, and to what value? Search the files, don't guess.",
+    "Search the codebase for TODO comments",
+    "where is MAX_RETRIES defined?",
+    "[Active workspace: C:/proj]\nwhich files mention the old API key name?",
+])
+def test_an_explicit_workspace_search_forces_grep_code(msg):
+    assert forced_first_tool(msg, allow_write=False, valid_tools=_SEARCH_TOOLS, steps=[]) == "grep_code"
+
+
+@pytest.mark.parametrize("msg", [
+    "How do I search files in Python?",
+    "Explain where variables are defined in a closure",
+    "What is a codebase?",
+    "Search your memory for the codename",   # memory, not files
+])
+def test_questions_about_searching_do_not_force_a_search(msg):
+    assert forced_first_tool(msg, allow_write=False, valid_tools=_SEARCH_TOOLS, steps=[]) != "grep_code"
+
+
+def test_workspace_search_only_on_the_first_decision_and_only_if_offered():
+    msg = "Search the files for max_spindle_rpm"
+    assert forced_first_tool(msg, allow_write=False, valid_tools=_SEARCH_TOOLS, steps=[{"action": "grep_code"}]) is None
+    assert forced_first_tool(msg, allow_write=False, valid_tools=_SEARCH_TOOLS - {"grep_code"}, steps=[]) is None

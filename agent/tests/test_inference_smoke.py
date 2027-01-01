@@ -3,7 +3,7 @@ loads a model and completes one turn. Gated on LAYLA_TEST_REAL_LLM so normal CI/
 runs skip it; the dedicated inference-smoke CI job opts in with a tiny GGUF.
 
 Run locally:
-    LAYLA_TEST_REAL_LLM=1 LAYLA_SMOKE_MODEL=models/SmolLM2-360M-Instruct-Q4_K_M.gguf \
+    LAYLA_TEST_REAL_LLM=1 LAYLA_SMOKE_MODEL=models/Qwen2.5-Coder-0.5B-Instruct-abliterated-Q4_K_M.gguf \
       ../.venv-test/Scripts/python -m pytest tests/test_inference_smoke.py -q
 """
 import os

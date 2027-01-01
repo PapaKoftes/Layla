@@ -12,7 +12,7 @@ Two tiers, matching ``scripts/run_real_eval.py``:
       loopback body and NEVER fires a real external send.
 
 * GATED, REAL INFERENCE (only when ``LAYLA_DRIVEN_TOOL_EVAL=1``): drives the actual
-  SmolLM2-360M through the full battery and asserts the harness worked end-to-end
+  Qwen2.5-Coder-0.5B abliterated through the full battery and asserts the harness worked end-to-end
   (mocks safe, every target offered, and the real pipeline drove >=1 tool to a
   verified effect). It also needs ``LAYLA_TEST_REAL_LLM=1`` so conftest does not
   stub llama_cpp. The canonical proof-run is the standalone entrypoint

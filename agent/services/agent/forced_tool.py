@@ -104,6 +104,13 @@ def wants_command_run(m: str) -> bool:
     return bool(_RUN_COMMAND.match(_operator_words(m)))
 
 
+def wants_workspace_search(m: str) -> bool:
+    """An ask to find something in the workspace (intent_router owns the pattern)."""
+    from services.tools.intent_router import _is_workspace_search
+
+    return _is_workspace_search(_operator_words(m))
+
+
 def forced_first_tool(message: str, *, allow_write: bool, valid_tools, steps, workspace_root: str = "",
                       allow_run: bool = False) -> str | None:
     """``write_file`` for an explicit create-one-named-file request; ``read_file`` when the message names one
@@ -124,4 +131,18 @@ def forced_first_tool(message: str, *, allow_write: bool, valid_tools, steps, wo
         return "shell"
     if "read_file" in tools and _named_existing_file(m, workspace_root):
         return "read_file"
+    # Live (Qwen2.5-Coder-7B in-process, 2026-12-31): "Search your saved memory for ..." with the memory_lookup
+    # routing hint in the prompt still chose reason in 3 of 3 runs, copying the few-shot "I have enough context
+    # to answer", and then told the operator to run search_memories. Read-only: nothing is bypassed.
+    from services.tools.intent_router import _is_memory_lookup
+
+    if _is_memory_lookup(_operator_words(m)):
+        for t in ("search_memories", "memory_search"):
+            if t in tools:
+                return t
+    # Live (jinx-20b in-process, 2026-12-31): "Which file in the workspace sets max_spindle_rpm? Search the files,
+    # don't guess." -> think, think, then "The configuration file is config.json" (it is not; nothing was searched).
+    # Read-only; the model still writes the pattern.
+    if "grep_code" in tools and wants_workspace_search(m):
+        return "grep_code"
     return None

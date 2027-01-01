@@ -66,6 +66,7 @@ jobs:
           name: layla-windows-installer
           path: |
             installer/output/*.exe
+            installer/output/*.zip
             installer/output/SHA256SUMS.txt
 
   # A SEPARATE fresh VM: no repo checkout (only the test script), no Python on PATH, default user profile.
@@ -117,9 +118,10 @@ jobs:
           # the notes stable and correct across rebuilds.
           body_path: installer/RELEASE_NOTES.md
           generate_release_notes: false
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true   # a release missing the installer, update zip or checksums must fail, not publish
           files: |
             dist-release/*.exe
+            dist-release/*.zip
             dist-release/SHA256SUMS.txt
       # NOTE: Linux/macOS ship via the source installers (install.sh) — see INSTALL.md.
       # A packaged Linux/macOS build is a future addition; the Windows installer + the

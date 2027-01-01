@@ -13,6 +13,40 @@ from services.agent.turn import record_step
 
 logger = logging.getLogger(__name__)
 
+def _repeats_a_blocked_call(state: dict, decision: dict, workspace: str) -> bool:
+    """A repeat was already blocked since the last real tool run, and this decision repeats a call again.
+
+    Keyed exactly as tool_guards keys it: after relative paths are joined to the workspace."""
+    if not int(state.get("repeat_blocks") or 0):
+        return False
+    try:
+        from services.tools.path_anchor import anchor_relative_paths
+        from services.tools.tool_loop_detection import exact_call_key
+
+        d = anchor_relative_paths(decision, workspace) or decision
+        return exact_call_key(str(d.get("tool") or ""), d) in state.get("_recent_exact_calls", set())
+    except Exception:
+        return False
+
+
+
+_MEMORY_SEARCHES = frozenset({"search_memories", "memory_search"})
+
+
+def _memory_searched_empty_twice(state: dict, decision: dict) -> bool:
+    """This decision is a third memory search after two in this turn found nothing. Memory does not change mid-turn.
+    Live (Qwen2.5-Coder-7B on llama-server, nothing saved about the topic): searched 4 times with reworded queries,
+    every one empty, then a garbled reply. A file search is not covered: a new pattern after an empty grep is real work."""
+    if str(decision.get("tool") or "") not in _MEMORY_SEARCHES:
+        return False
+    empty = 0
+    for s in state.get("steps") or []:
+        r = (s or {}).get("result")
+        if (s or {}).get("action") in _MEMORY_SEARCHES and isinstance(r, dict) and r.get("ok") \
+                and not (r.get("memories") or r.get("results")):
+            empty += 1
+    return empty >= 2
+
 # Consecutive "think" decisions before the loop answers from what it has (see the think branch).
 _MAX_CONSECUTIVE_THINKS = 2
 
@@ -294,6 +328,13 @@ def run_decision_loop(
                 # my favorite color code?" thought 8 times in a row (one model call each, 26-107s) until the
                 # spin cap ended it as tool_limit, a failure status that also restricts the next turn.
                 decision = {**decision, "action": "reason"}
+            if decision.get("action") == "tool" and _repeats_a_blocked_call(state, decision, workspace):
+                # The model already has this result and was told so once. Live (7B in-process, "which file
+                # sets max_spindle_rpm?"): read the file, then asked for the same read 10 more times, ~1 s
+                # each, until the blocked-call backstop ended the turn as tool_limit. Answer now instead.
+                decision = {**decision, "action": "reason"}
+            elif decision.get("action") == "tool" and _memory_searched_empty_twice(state, decision):
+                decision = {**decision, "action": "reason"}  # the answer is "nothing saved about that"
 
             # objective_complete on a TOOL decision means "this call finishes the task", not "skip it". Live
             # (2026-12-12, Qwen4 on llama-server): the forced write came back {"tool":"write_file", ...,
@@ -674,6 +715,7 @@ def _run_concurrent_batch(
         _br = _batch_results[_bidx] if _batch_results[_bidx] is not None else {"ok": False, "error": "batch slot empty"}
         runtime_safety.log_execution(_bt, _ba)
         state["tool_calls"] += 1
+        state["repeat_blocks"] = 0  # a tool really ran: the streak of blocked repeats is over
         _al._register_exact_tool_call(state, _bt, decision if _bidx == 0 else None)
         _res = _al._maybe_validate_tool_output(_bt, _br)
         _res, _ok_det, _det_reason = _al._apply_deterministic_tool_verification(

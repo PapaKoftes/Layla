@@ -1,7 +1,7 @@
 """
 Hardware detection for Layla. Detects CPU, RAM, GPU, acceleration backend,
 machine tier. Single source of truth for hardware analysis.
-Used by runtime_safety, first_run, model_recommender, and installer.
+Used by runtime_safety, setup_engine (first_run, web setup) and the installer.
 """
 from __future__ import annotations
 

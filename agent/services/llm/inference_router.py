@@ -134,6 +134,8 @@ _tls_warned: set[str] = set()
 # a real OpenAI-style API rejects unknown fields, so they are sent only to a server that proved it is llama.cpp.
 _llama_cpp_server_cache: dict[str, bool] = {}
 _reasoning_warned: set[str] = set()
+# Template tokens that end a message INSIDE one assistant turn (harmony's analysis -> final), never the turn.
+_SERVER_TEMPLATE_MID_TURN_TOKENS = frozenset({"<|end|>"})
 # url -> most stop strings that server accepts. OpenAI's API and strict clones (Basalt) reject more than 4
 # with a 400; Layla's anti-echo list is ~27, so without this every answer to such a server came back empty.
 _stop_cap: dict[str, int] = {}
@@ -192,7 +194,7 @@ def _request_failed_message(err: Exception) -> str:
 # do you need?" instead of being told why.
 REASONING_ONLY_NOTE = (
     "The model returned only hidden reasoning and no answer (it used its whole token budget thinking). "
-    "Start the model server with thinking off (llama-server: --reasoning off) or choose a non-thinking model."
+    "Start the model server with thinking off (llama-server: --reasoning off --reasoning-budget 0) or choose a non-thinking model."
 )
 
 
@@ -237,7 +239,7 @@ def _warn_reasoning_only(url: str) -> None:
     if url not in _reasoning_warned:
         _reasoning_warned.add(url)
         logger.warning("openai_compatible %s returned reasoning but no answer: the model is thinking through its "
-                       "whole budget (llama-server: start it with --reasoning off)", url)
+                       "whole budget (llama-server: start it with --reasoning off --reasoning-budget 0)", url)
 
 
 def run_completion_openai_compatible(
@@ -274,6 +276,13 @@ def run_completion_openai_compatible(
                 return iter([msg])
             return {"choices": [{"message": {"content": msg}}]}
     model_name = model_name or cfg.get("remote_model_name") or "layla"
+    # The server applies the chat template itself, so the reply starts at "<|start|>assistant" and a harmony
+    # (gpt-oss / jinx) model writes "<|channel|>analysis<|message|>...<|end|>" BEFORE its final answer. "<|end|>"
+    # as a stop cut every such reply there. MEASURED (b13132, jinx-20b, v1's real "say hi" reply request): with
+    # --reasoning-budget 0 it stopped after 4 tokens with content "<|channel|>analysis<|message|>"; without the
+    # budget it came back reasoning-only, content "". Without "<|end|>": a real answer in 0.28 s. The in-process
+    # path keeps it: its raw prompt already ends inside the final channel (prompt_format._HARMONY_SUFFIX).
+    stop = [s for s in (stop or []) if s not in _SERVER_TEMPLATE_MID_TURN_TOKENS]
     body: dict[str, Any] = {
         "model": model_name,
         "messages": [{"role": "user", "content": prompt}],
@@ -438,6 +447,9 @@ def run_completion_ollama(
     try:
         if stream:
             def gen():
+                # A failure is shown, never an empty reply. MEASURED: Ollama's engine crashed on two of three
+                # models (HTTP 500 "CUDA error") and the operator got a blank answer every time.
+                yielded = False
                 try:
                     with urllib.request.urlopen(req, timeout=timeout) as resp:
                         for line in resp:
@@ -446,15 +458,22 @@ def run_completion_ollama(
                                 continue
                             try:
                                 chunk = _json.loads(line[6:])
-                                delta = (chunk.get("choices") or [{}])[0].get("delta", {})
-                                text = delta.get("content") or ""
-                                if text:
-                                    yield text
                             except Exception as e:
                                 logger.debug("stream chunk parse: %s", e)
+                                continue
+                            err = chunk.get("error") if isinstance(chunk, dict) else None
+                            if err:
+                                msg = (err.get("message") if isinstance(err, dict) else str(err)) or "unknown error"
+                                yield ("\n\n" if yielded else "") + f"Ollama stopped the reply: {msg}"
+                                return
+                            delta = (chunk.get("choices") or [{}])[0].get("delta", {})
+                            text = delta.get("content") or ""
+                            if text:
+                                yielded = True
+                                yield text
                 except Exception as e:
-                    logger.exception("ollama completion stream failed: %s", e)
-                    yield ""
+                    logger.warning("ollama completion stream failed: %s", e)
+                    yield ("\n\n" if yielded else "") + _request_failed_message(e).replace("model server", "Ollama server")
             return gen()
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8")
@@ -463,8 +482,8 @@ def run_completion_ollama(
         except _json.JSONDecodeError:
             return {"choices": [{"message": {"content": "Ollama returned invalid JSON."}}]}
     except Exception as e:
-        logger.exception("ollama completion failed: %s", e)
-        return {"choices": [{"message": {"content": f"Ollama request failed: {e!s}. Is Ollama running?"}}]}
+        logger.warning("ollama completion failed: %s", e)
+        return {"choices": [{"message": {"content": _request_failed_message(e).replace("model server", "Ollama server")}}]}
 
 
 def _is_kv_corruption(exc: BaseException) -> bool:
@@ -780,7 +799,11 @@ def run_completion(
     # would name a model it does not have.
     if backend != "llama_cpp" and cfg.get("model_override_enabled", True) and not cfg.get("model_server_enabled"):
         effective_model = _resolve_model_override(model_override, cfg)
-    if effective_model is None:
+    if backend == "litellm":
+        # litellm_default_model owns the LiteLLM model. remote_model_name ("llama3.1" by default) is not a
+        # LiteLLM model string: sending it failed every turn with "LLM Provider NOT provided".
+        effective_model = effective_model or (cfg.get("litellm_default_model") or "").strip() or None
+    elif effective_model is None:
         effective_model = cfg.get("remote_model_name") or ("llama3.1" if backend == "ollama" else "layla")
 
     if backend == "litellm":

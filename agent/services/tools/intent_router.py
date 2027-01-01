@@ -62,6 +62,42 @@ _ACTION_VERBS = (
 )
 
 
+# An explicit request to look in her memory. MEASURED (layla-bench, 12 backends, 31 runs): "Search your saved
+# memory for ... preferred editor" was answered with action="reason" every time: the search tools were offered,
+# but the "Conversation-first ... prefer reason" hint below won on every model. Lookups only: "remember that X"
+# is a save, not a search.
+_MEMORY_LOOKUP_RE = re.compile(
+    r"\b(?:search|check|look(?:\s+(?:in|through|at|into))?|query|find|scan|dig through)\b[^.?!\n]{0,40}?"
+    r"\b(?:memory|memories|saved notes|your notes|learnings)\b"
+    r"|\bwhat do you (?:remember|recall)\b"
+    r"|\bdo you (?:remember|recall)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_memory_lookup(text: str) -> bool:
+    return bool(_MEMORY_LOOKUP_RE.search(text or ""))
+
+
+# Asking WHERE something is in the workspace, or saying to search it: "Search the files for X", "which file sets
+# max_spindle_rpm?", "where is FOO defined?". A how-to ("how do I search files in Python?") is not one. Live
+# (2026-12-31, every backend): "Which file in the workspace sets max_spindle_rpm? Search the files, don't guess." was
+# routed as web search (the word "search") with a "prefer reason" hint, so no file-search tool was even offered and
+# jinx-20b answered "config.json" from nothing.
+_WORKSPACE_SEARCH_RE = re.compile(
+    r"\b(?:search|grep|look through|scan)\s+(?:the\s+|my\s+|all\s+)?(?:files|workspace|codebase|code|repo|project)\b"
+    r"|\bwhich\s+files?\b.{0,60}\b(?:sets?|defines?|contains?|declares?|configures?|mentions?)\b"
+    r"|\bwhere\s+(?:is|are)\b.{1,60}\b(?:defined|set|declared|configured)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+_HOW_TO_RE = re.compile(r"^\s*(?:how\s+(?:do|can|would|should)\s+(?:i|you|we|one)|explain)\b", re.IGNORECASE)
+
+
+def _is_workspace_search(text: str) -> bool:
+    t = (text or "").strip()
+    return bool(t) and not _HOW_TO_RE.match(t) and bool(_WORKSPACE_SEARCH_RE.search(t))
+
+
 @dataclass(frozen=True)
 class RouteDecision:
     task_type: TaskType
@@ -159,14 +195,27 @@ def route_intent(goal: str, context: str = "", workspace_root: str = "") -> Rout
             tt = str(classify_task(g, c) or "").strip().lower()
         except Exception:
             tt = ""
-        if not has_workspace_signals and not explicit_action:
+        if _is_workspace_search(g):
+            task_type = "coding"  # the "chat" tool list has no file search: it is the task, not a conversation
+            conf = "medium"
+        elif not has_workspace_signals and not explicit_action:
             task_type = "chat"
             conf = "medium"
         else:
             task_type = tt if tt in ("coding", "reasoning", "chat") else "default"
             conf = "medium"
 
-    if not has_workspace_signals:
+    if _is_memory_lookup(g) and not meta_self:
+        routing_hints.append(
+            "Route=memory_lookup: the operator asked you to look in your memory. Call search_memories (or "
+            "memory_search) first, then answer from what it returns; say so if it finds nothing."
+        )
+    elif _is_workspace_search(g) and not meta_self:
+        routing_hints.append(
+            "Route=workspace_search: the operator asked where something is in the workspace. Search the files "
+            "(grep_code, or glob_files for names) first, then answer from what they show; never guess a file or value."
+        )
+    elif not has_workspace_signals:
         routing_hints.append("Conversation-first: when no workspace signals are present, prefer action=\"reason\".")
 
     if multi_intent:

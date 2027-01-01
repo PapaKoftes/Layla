@@ -64,6 +64,28 @@ def _ensure_inside_sandbox(target: Path) -> tuple[bool, dict | None]:
     return True, None
 
 
+def _not_a_file(requested: str, target: Path) -> dict:
+    """read_file / file_info on a folder: say what is in it and which path to pass instead.
+
+    Live (Qwen2.5-Coder-7B, 2026-12-31, "Which file sets max_spindle_rpm?"): the model listed the workspace, called
+    read_file("config") on the folder, got "Not a file", and called it 10 more times until the loop guard ended
+    the turn. The value sat in config/settings.ini, one level down.
+    """
+    if not target.is_dir():
+        return {"ok": False, "error": "Not a file"}
+    try:
+        entries = sorted(target.iterdir(), key=lambda p: (not p.is_file(), p.name.lower()))[:20]
+    except OSError:
+        entries = []
+    base = (requested or "").rstrip("/\\").replace("\\", "/")
+    listing = [f"{base}/{e.name}" + ("/" if e.is_dir() else "") for e in entries]
+    files = [x for x in listing if not x.endswith("/")]
+    out: dict = {"ok": False, "error": f"{requested} is a folder, not a file", "is_dir": True, "contains": listing}
+    if files:
+        out["hint"] = f"pass a file path, e.g. read_file(\"{files[0]}\")"
+    return out
+
+
 def _not_found(kind: str, requested: str, target: Path) -> dict:
     """A not-found error that names WHERE we looked, and says so loudly if the sandbox is empty.
 
@@ -221,7 +243,7 @@ def read_file(path: str) -> dict:
     if not target.exists():
         return _not_found("File", path, target)
     if not target.is_file():
-        return {"ok": False, "error": "Not a file"}
+        return _not_a_file(path, target)
     try:
         import runtime_safety
 
@@ -684,7 +706,7 @@ def file_info(path: str) -> dict:
     if not target.exists():
         return _not_found("Path", path, target)
     if not target.is_file():
-        return {"ok": False, "error": "Not a file"}
+        return _not_a_file(path, target)
     try:
         import runtime_safety
 

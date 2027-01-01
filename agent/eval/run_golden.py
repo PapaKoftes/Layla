@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import re
 import sys
 import time
@@ -114,6 +115,13 @@ def _agent_turn(
     )
     response = str(d.get("response") or "")
     tools = _tools_from_agent_result(d)
+    dump = (os.environ.get("LAYLA_EVAL_DUMP") or "").strip()
+    if dump:  # the whole /agent reply per turn, to read what each step decided (tool args, results)
+        from pathlib import Path as _P
+
+        _P(dump).mkdir(parents=True, exist_ok=True)
+        (_P(dump) / f"{conversation_id or uuid.uuid4().hex[:8]}-{int(time.time() * 1000)}.json").write_text(
+            json.dumps({"message": message, "reply": d}, indent=1, default=str)[:2_000_000], encoding="utf-8")
     return {"response": response, "tools": tools, "raw": d}
 
 
@@ -136,6 +144,10 @@ def _tools_from_agent_result(d: dict) -> list[str]:
 
     state = d.get("state") if isinstance(d.get("state"), dict) else {}
     _add_from_steps(state.get("steps"))
+    if tools:
+        # state.steps is the record of what ran. The other shapes repeat it, and adding them counted every tool twice
+        # (search_memories appeared again after the final answer).
+        return tools
     _add_from_steps(d.get("steps"))
     # reasoning_tree_summary.nodes carry {action|tool} too (fast-path / summary shapes).
     for holder in (d, state):

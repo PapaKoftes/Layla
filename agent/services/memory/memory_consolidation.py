@@ -74,10 +74,25 @@ def consolidate_periodic() -> dict[str, Any]:
     return out
 
 
+# The settings template used to write these limits into every install, so finding one there is not a choice.
+_OLD_TEMPLATE_LIMITS = {
+    "retention_conversation_messages_days": 90,
+    "retention_conversation_summaries_days": 365,
+    "retention_conversation_messages_max_rows": 200000,
+}
+
+
+def _chat_limit(cfg: dict, key: str) -> int:
+    """Chats are kept (0) unless the operator chose a limit of their own."""
+    value = int(cfg.get(key) or 0)
+    return 0 if value == _OLD_TEMPLATE_LIMITS[key] else value
+
+
 def apply_retention_policies(cfg: dict | None = None) -> dict[str, Any]:
     """
     Best-effort retention for append-only memory tables.
-    Defaults are conservative; operators can override via cfg keys.
+    Chats, journal, goals and memories are kept unless the operator sets a limit (0 = keep). Logs and
+    statistics have limits by default.
     """
     out: dict[str, Any] = {"ok": True, "actions": []}
     try:
@@ -95,7 +110,7 @@ def apply_retention_policies(cfg: dict | None = None) -> dict[str, Any]:
         policies = [
             # high-churn
             ("tool_outcomes", int(c.get("retention_tool_outcomes_days", 90)), None),
-            ("conversation_messages", int(c.get("retention_conversation_messages_days", 90)), None),
+            ("conversation_messages", _chat_limit(c, "retention_conversation_messages_days"), None),
             ("outcome_evaluations", int(c.get("retention_outcome_evaluations_days", 180)), None),
             # P1-3: expanded retention policy tables
             ("tool_calls", int(c.get("retention_tool_calls_days", 90)), None),
@@ -103,17 +118,17 @@ def apply_retention_policies(cfg: dict | None = None) -> dict[str, Any]:
             ("model_outcomes", int(c.get("retention_model_outcomes_days", 180)), None),
             ("route_telemetry", int(c.get("retention_route_telemetry_days", 90)), None),
             # low-churn
-            ("conversation_summaries", int(c.get("retention_conversation_summaries_days", 365)), None),
-            ("relationship_memory", int(c.get("retention_relationship_memory_days", 365)), None),
+            ("conversation_summaries", _chat_limit(c, "retention_conversation_summaries_days"), None),
+            ("relationship_memory", int(c.get("retention_relationship_memory_days", 0)), None),
             ("timeline_events", int(c.get("retention_timeline_events_days", 365)), None),
             ("episode_events", int(c.get("retention_episode_events_days", 365)), None),
-            ("goal_progress", int(c.get("retention_goal_progress_days", 365)), None),
-            ("aspect_memories", int(c.get("retention_aspect_memories_days", 365)), None),
+            ("goal_progress", int(c.get("retention_goal_progress_days", 0)), None),
+            ("aspect_memories", int(c.get("retention_aspect_memories_days", 0)), None),
             ("session_prompts", int(c.get("retention_session_prompts_days", 180)), None),
             # M2: previously-unbounded tables. Each guarded by _cols() (skipped if absent/no created_at).
             # NB: the created table is 'operator_journal' (migrations.py) — an earlier 'journal'
             # here silently no-op'd because _cols('journal') is empty, defeating retention entirely.
-            ("operator_journal", int(c.get("retention_journal_days", 365)), None),
+            ("operator_journal", int(c.get("retention_journal_days", 0)), None),
             ("scheduler_history", int(c.get("retention_scheduler_history_days", 90)), None),
             ("capability_events", int(c.get("retention_capability_events_days", 180)), None),
             ("wakeup_log", int(c.get("retention_wakeup_log_days", 180)), None),
@@ -129,7 +144,7 @@ def apply_retention_policies(cfg: dict | None = None) -> dict[str, Any]:
         # Optional hard caps (keep newest N by created_at where available).
         hard_caps = [
             ("tool_outcomes", int(c.get("retention_tool_outcomes_max_rows", 50000))),
-            ("conversation_messages", int(c.get("retention_conversation_messages_max_rows", 200000))),
+            ("conversation_messages", _chat_limit(c, "retention_conversation_messages_max_rows")),
             ("outcome_evaluations", int(c.get("retention_outcome_evaluations_max_rows", 5000))),
             # M2: learnings_archive is an INSERT-only sink (prune archives INTO it, nothing prunes
             # it) — hard-cap it. strategy_stats grows with routing history.

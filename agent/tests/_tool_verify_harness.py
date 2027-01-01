@@ -15,7 +15,7 @@ What one GREEN case means here, precisely:
   1. OFFERED  -- the production resolver actually presents the target to the model
      for this goal+config (recorded via item 26's ``offered_set`` -- the probe is
      verified, not assumed).
-  2. SELECTED -- the REAL local model (SmolLM2-360M, the golden-eval CI model),
+  2. SELECTED -- the REAL local model (Qwen2.5-Coder-0.5B abliterated, the golden-eval CI model),
      given that offered set, chose the target tool (found in the turn's steps).
   3. VERIFIED -- the artifact the tool claims to have produced actually
      materialised: item 27's deterministic verifier and/or a direct workspace
@@ -80,7 +80,7 @@ for _p in (str(REPO_ROOT), str(AGENT_DIR)):
 from tests._tool_verify import offered_set, pin_tools_config  # noqa: E402
 
 # The tiny CI model — same catalog/file the golden-eval + run_real_eval use.
-MODEL_FILENAME = "SmolLM2-360M-Instruct-Q4_K_M.gguf"
+MODEL_FILENAME = "Qwen2.5-Coder-0.5B-Instruct-abliterated-Q4_K_M.gguf"
 ENV_FLAG = "LAYLA_DRIVEN_TOOL_EVAL"
 
 # A goal whose intent categories would narrow HARD under production routing, so the

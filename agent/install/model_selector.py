@@ -307,7 +307,6 @@ def _benchmark_preferred(candidates: list[dict[str, Any]]) -> dict[str, Any] | N
 # coding). On CPU-only, "best experience" is the best model that stays RESPONSIVE,
 # not the biggest that fits. Above this size, CPU latency hurts UX badly.
 _CPU_USABLE_MAX_B = 9.0      # billion params; ceiling for a good CPU-only experience
-_BALANCED_TARGET_B = 7.0     # the CPU sweet spot for coding quality vs. speed
 _LITE_TARGET_B = 3.0         # constrained/older-CPU sweet spot (Castilla default)
 
 # domain -> catalog category
@@ -422,8 +421,12 @@ def recommend_kit(
         # is the same coding quality (our own pass@1 benchmark) at ~2x speed. Target the LITE size on
         # CPU-only so the default 'balanced' install is responsive out of the box; keep 7B where a GPU
         # can actually drive it.
-        _bt = _BALANCED_TARGET_B if has_gpu else _LITE_TARGET_B
-        usable.sort(key=lambda m: (abs(_params_b(m) - _bt), -_params_b(m)))
+        # With a GPU, `fits` already holds only models that sit fully in VRAM (with headroom), where even the
+        # largest stays fast, so take the largest: a 7B "sweet spot" handed 24-48 GB cards a 7B.
+        if has_gpu and vram_gb > 0:
+            usable.sort(key=lambda m: (-_params_b(m), (m.get("name") or "")))
+        else:
+            usable.sort(key=lambda m: (abs(_params_b(m) - _LITE_TARGET_B), -_params_b(m)))
 
     primary = usable[0]
     fam = (primary.get("family") or "").lower()

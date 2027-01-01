@@ -82,7 +82,7 @@ Client
 
 **Slack / Telegram** (optional): `transports/` — Socket Mode Slack and Telegram polling; same `/agent` bridge as Discord. Note: transport files are referenced in docs but may not be present in all installations.
 
-**Transport inbound policy** (optional): `transports/base.py` — env `LAYLA_TRANSPORT_ALLOWLIST`, `LAYLA_TRANSPORT_PAIRING_SECRET` (`/pair`), config `transport_allowlist`, `transport_require_allowlist`. Paired ids: repo-root `.layla_transport_paired.json` (gitignored).
+**Transport inbound policy** (optional): `transports/base.py` — env `LAYLA_TRANSPORT_ALLOWLIST`, `LAYLA_TRANSPORT_PAIRING_SECRET` (`/pair`), config `transport_allowlist`, `transport_open_to_anyone` (default false: no allowlist or pairing → nobody is answered). Paired ids: repo-root `.layla_transport_paired.json` (gitignored).
 
 **Operator surfaces (local):** **`cursor-layla-mcp/server.py`** — MCP stdio server; `LAYLA_BASE_URL` (default `http://127.0.0.1:8000`) → `POST /agent`, `/approve`, `/pending`, etc. **`layla.py`** (repo root) — CLI via httpx to `http://localhost:8000`. Deep pass: `docs/MCP_MODULE_SECOND_SWEEP.md`.
 
@@ -221,7 +221,7 @@ install tree. An installed copy is recognised by the `.layla_installed` marker t
 | `agent/services/style_profile.py` | Tone, response style, topics; embeddings + clustering; updates db.style_profile |
 | `agent/services/browser.py` | Playwright browser automation |
 | `agent/services/hardware_detect.py` | Hardware detection (CPU, RAM, GPU, tier) |
-| `agent/services/model_recommender.py` | Model recommendation from hardware |
+| `agent/install/model_selector.py` | Model recommendation from hardware (`recommend_kit`; the one owner, read from `models/model_catalog.json`) |
 | `agent/services/model_manager.py` | Model list/install/benchmark |
 | `agent/services/model_benchmark.py` | Tokens/sec benchmark on load |
 | `agent/services/plugin_loader.py` | Load plugins from `plugins/` |
@@ -243,8 +243,8 @@ install tree. An installed copy is recognised by the `.layla_installed` marker t
 ## Sovereign platform subsystems
 
 - **First-run installer**: `agent/install/` — `hardware_probe.py` (CPU, RAM, GPU, CUDA/ROCm/Metal), `model_selector.py` (catalog-based recommendation), `model_downloader.py` (huggingface_hub or urllib), `installer_cli.py` (interactive wizard). Models in `~/.layla/models/`. Config: `models_dir`, `resolve_model_path()` in `runtime_safety`.
-- **Hardware detection**: `services/hardware_detect.py` — CPU, RAM, GPU, VRAM, acceleration backend, machine tier. Used by `runtime_safety`, `first_run`, `model_recommender`.
-- **Model recommender**: `services/model_recommender.py` — recommends model size/quantization from hardware.
+- **Hardware detection**: `services/hardware_detect.py` — CPU, RAM, GPU, VRAM, acceleration backend, machine tier. Used by `runtime_safety`, `setup_engine` (first_run + web setup), the installer.
+- **Model recommender**: `install/model_selector.recommend_kit` — picks the catalog model for the hardware (largest that fits in VRAM with a GPU; ~3B on CPU). `setup_engine.recommend_model` adds the config slice and names that same model.
 - **Model manager**: `services/model_manager.py` — list/install/benchmark models under `~/.layla/models/` (config: `models_dir`).
 - **Skills**: `layla/skills/registry.py` — named workflows (analyze_repo, research_topic, etc.). Planner injects skill hints when `skills_enabled`.
 - **Plugins**: `plugins/*/plugin.yaml` — auto-loaded at startup. Add skills and optional tools via `services/plugin_loader.py`.
@@ -312,7 +312,7 @@ Layla is organized into 10 capability domains. Each maps to specific modules. Se
 | Knowledge Intelligence | vector_store, db, retrieval, retrieval_cache, distill | ChromaDB, BM25, FTS5, HyDE |
 | Code Intelligence | file_understanding, workspace_index (tree-sitter), registry (python_ast, grep_code, etc.) | Functions, classes, imports, call graph |
 | Automation | browser, task_graph, planner, research_stages | Playwright, scheduling, research pipeline |
-| Model Management | llm_gateway, model_manager, model_recommender, model_benchmark, model_router | Hardware-aware model selection |
+| Model Management | llm_gateway, model_manager, model_selector, model_benchmark, model_router | Hardware-aware model selection |
 | Agent Runtime | agent_loop, shared_state, decision_schema, mission_manager, routers | Decision loop, approval gate, tool dispatch |
 | Skill Library | layla/skills/registry, plugin_loader, planner | Named workflows, plugin loading |
 | Hardware Intelligence | hardware_detect, first_run, runtime_safety | CPU/RAM/GPU detection, first-run wizard |

@@ -31,3 +31,24 @@ def test_route_intent_mixed_sets_multi_intent():
 
     rd = route_intent("explain your capabilities and read agent/agent_loop.py", context="", workspace_root="")
     assert rd.multi_intent is True
+
+
+def test_an_explicit_memory_lookup_is_told_to_search_not_to_reason():
+    """Measured: every backend answered "Search your saved memory for ..." with action=reason (0/31 runs)."""
+    from services.tools.intent_router import route_intent
+
+    for g in ("Search your saved memory for anything you know about the operator's preferred editor and report back.",
+              "Check your memories for my dog's name", "What do you remember about my project?",
+              "do you recall which editor I use?"):
+        hints = " ".join(route_intent(g).routing_hints)
+        assert "memory_lookup" in hints and "search_memories" in hints, (g, hints)
+        assert 'prefer action="reason"' not in hints, (g, hints)
+
+
+def test_saving_and_plain_chat_keep_conversation_first():
+    from services.tools.intent_router import route_intent
+
+    for g in ("Remember that my favourite editor is Helix.", "hi, how are you?", "tell me a joke about memory leaks"):
+        hints = " ".join(route_intent(g).routing_hints)
+        assert "memory_lookup" not in hints, (g, hints)
+        assert "Conversation-first" in hints, (g, hints)

@@ -328,3 +328,69 @@ def test_killing_layla_outright_also_ends_the_engine_tree(tmp_path):
                 psutil.Process(int(pidfile.read_text())).kill()
             except Exception:
                 pass
+
+
+def test_llama_server_sizes_the_gpu_share_itself(tmp_path):
+    """-ngl 999 forced a 33 GB MoE onto a 16 GB card (7 tok/s); llama-server's default fits it and spills experts."""
+    from services.llm import model_server as ms
+
+    root = tmp_path / "llama"
+    root.mkdir()
+    (root / ("llama-server.exe" if sys.platform == "win32" else "llama-server")).write_bytes(b"")
+    gguf = tmp_path / "m.gguf"
+    gguf.write_bytes(b"x")
+    argv, _, _ = ms.build_command({"model_server_engine": "llama_server", "model_server_dir": str(root),
+                                   "model_server_model": str(gguf), "model_server_port": 8091,
+                                   "model_server_context": 8192, "model_server_alias": "q"})
+    assert "-m" in argv and argv[argv.index("-m") + 1] == str(gguf.resolve()), f"PROBE BROKEN: {argv}"
+    assert not {"-ngl", "--n-gpu-layers", "--gpu-layers"} & set(argv), argv
+    assert "--jinja" in argv
+
+
+def _llama_root(tmp_path, name="llama"):
+    root = tmp_path / name
+    root.mkdir()
+    (root / ("llama-server.exe" if sys.platform == "win32" else "llama-server")).write_bytes(b"")
+    gguf = tmp_path / f"{name}.gguf"
+    gguf.write_bytes(b"x")
+    return {"model_server_engine": "llama_server", "model_server_dir": str(root), "model_server_model": str(gguf),
+            "model_server_port": 8091, "model_server_context": 8192, "model_server_alias": "q"}
+
+
+@pytest.mark.parametrize("help_text,expected", [
+    # b13132's own --help line for the flag
+    ("--reasoning-budget N                    token budget for thinking: -1 for unrestricted, 0 for immediate end",
+     True),
+    # an older build: --reasoning exists, --reasoning-budget does not (passing it would stop the engine starting)
+    ("-rea,  --reasoning [on|off|auto]        Use reasoning/thinking in the chat\n"
+     "--reasoning-budget-message MESSAGE      message injected", False),
+])
+def test_llama_server_budget_zero_only_when_the_binary_lists_it(tmp_path, monkeypatch, help_text, expected):
+    """gpt-oss / jinx ignore --reasoning off and think hidden before every reply (3.55 s -> 0.69 s TTFT with a 0
+    budget). The flag is passed only when this llama-server's --help lists it: older builds refuse unknown flags."""
+    import subprocess as sp
+
+    from services.llm import model_server as ms
+
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return sp.CompletedProcess(cmd, 0, stdout=help_text, stderr="")
+
+    monkeypatch.setattr(ms.subprocess, "run", fake_run)
+    argv, _, _ = ms.build_command(_llama_root(tmp_path))
+    assert calls and calls[0][-1] == "--help", f"PROBE BROKEN: --help was not asked: {calls}"
+    assert argv[argv.index("--reasoning") + 1] == "off", argv
+    if expected:
+        assert argv[argv.index("--reasoning-budget") + 1] == "0", argv
+    else:
+        assert "--reasoning-budget" not in argv, argv
+
+
+def test_llama_server_help_that_cannot_run_means_no_budget_flag(tmp_path):
+    """An exe whose --help fails (here: not a real binary) still gets a command, just without the new flag."""
+    from services.llm import model_server as ms
+
+    argv, _, _ = ms.build_command(_llama_root(tmp_path, "broken"))
+    assert "--jinja" in argv and "--reasoning-budget" not in argv, argv

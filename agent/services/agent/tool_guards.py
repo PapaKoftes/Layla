@@ -93,6 +93,7 @@ def run_tool_guards(
             )
             if _loop_ev and _loop_ev.startswith("STOP:"):
                 state["blocked_calls"] = state.get("blocked_calls", 0) + 1
+                state["repeat_blocks"] = int(state.get("repeat_blocks", 0) or 0) + 1
                 _tlr = {
                     "ok": False,
                     "reason": "tool_loop_detected",
@@ -131,6 +132,7 @@ def run_tool_guards(
             _seen = state.setdefault("_recent_exact_calls", set())
             if _eck in _seen:
                 state["blocked_calls"] = state.get("blocked_calls", 0) + 1
+                state["repeat_blocks"] = int(state.get("repeat_blocks", 0) or 0) + 1
                 _tdup = {
                     "ok": False,
                     "reason": "tool_loop_detected",

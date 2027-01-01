@@ -17,6 +17,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Telegram, Slack and Discord bots answer only people you allow.** With no allowlist and no pairing code, a bot answered anyone who found it, and that person could drive your Layla. Now it answers no one and tells each person their id (for example `telegram:123`), so you can add it to `transport_allowlist`. To open a bot to everyone, set `transport_open_to_anyone: true`. The old `transport_require_allowlist` setting is no longer read, because the settings template had written it as `false` into every install.
+- **In-app updates check what they download.** The updater installs a release's code only if its SHA256 matches the one the release build listed in `SHA256SUMS.txt`.
+- **`sql_query` can no longer reach files outside the sandbox.** With a DuckDB database, a query could read any file on the disk and create or replace files, without approval. A call now runs one `SELECT`, which can read files inside the sandbox only. `schema_introspect` opens DuckDB files the same way, because a view stored in one could do the reading.
+
+### Changed
+- **In-app updates work.** Releases now include `Layla-agent-<version>.zip`, the file the updater looks for; before, every update failed with "no zip asset". A release missing the installer, the update zip or the checksums now fails to publish instead of going out incomplete.
+- **The installer needs no administrator permission.** It installs for you only, in `%LOCALAPPDATA%\Programs\Layla`, so Layla can update her own files. "Install for all users" (Program Files, needs admin) is still offered in the installer.
+- **The default model now scales with your GPU.** With a GPU, setup picks the largest coding model that fits in its memory: 7B on 8 GB, 14B on 16 GB, DeepSeek-Coder-V2-Lite on 24 GB, 32B on 48 GB. Before, any GPU got a 7B at most. Without a GPU it is still the 3B, which stays quick.
+- **One list of models.** The installer, the command-line setup, the web setup and the startup log all name the same model, from the catalog. Four other model lists are gone; one of them suggested files that were not in the catalog, so there was nothing to download.
+
+### Fixed
+- **Searching the files works.** `grep_code` searched for the last word of your message instead of what the model asked for, so "...Search the files, don't guess." searched for `guess.`, found nothing, and Layla said no file had the value, or made one up. It now runs the model's pattern, and a wrong file filter (`*.py` for a value in an `.ini`) widens to every file.
+- **"Which file sets X?" and "search the files" are offered file search.** They were routed as a web search and a chat turn, so no file-search tool was offered. Now `grep_code` runs first. On jinx-20b this went from 0/2 (made-up answers) to 3/3 on both engines.
+- **jinx-20b and other gpt-oss models can use tools on llama-server.** llama-server rejected every grammar-constrained decision from them (HTTP 500), so no tool ever ran. Decisions now go through the server's template and raw completion there.
+- **Two empty memory searches are enough.** With nothing saved, a model kept rewording the same memory search. After two empty ones she says nothing is saved.
+- **Layla stops re-reading a file she has already read.** A model that asked for the same read again was blocked, then asked again, up to 10 times, before the turn ended. After one blocked repeat she now answers from what she read. Finding a setting in a config file went from 32-38 s to 11-12 s (in-process) and from 13 s to 6 s (llama-server). Measured on stock Qwen2.5-Coder-7B, the only 7B on the test machine; the abliterated 7B run is pending.
+- **Chats are no longer deleted after 90 days.** The daily cleanup removed old messages without telling you. Chats, journal entries, goals and memories are now kept unless you set a limit. The old limits (90 days, 365 days for summaries, 200,000 messages) were written into every settings file, so they no longer count; to have one, choose another number.
+- **Memories in Russian, Chinese, Arabic and other scripts are no longer merged by mistake.** Any two of them counted as identical.
+- **Merging similar memories can't lose them.** The originals were deleted before the merged one was saved, and that save can be refused.
+- `sql_query` accepts `:memory:` again, and opens SQLite files with `#` or `%` in their name.
+- **Models run in-process now get their own chat template.** Every GGUF except gpt-oss was sent raw text with no turn markers. The same Qwen2.5-Coder-7B scored 51% that way and 88% through llama-server, which applies the template.
+- **Ollama-only and LiteLLM-only setups work.** Without a local GGUF, `/agent` refused every message with "no model".
+- **`inference_backend: litellm` uses `litellm_default_model`.** It sent `remote_model_name` ("llama3.1"), which LiteLLM rejected on every turn. The new `litellm_api_base` points the default model at a server, such as a local Basalt.
+- **One short outage no longer locks LiteLLM out for 5 minutes.** With a single provider, an open circuit now only moves it to the back of the queue.
+- **Ollama failures are shown.** When Ollama's engine crashed, the reply was empty.
+- **llama-server fits big models to the GPU.** Layla started it with `-ngl 999`, which forced all of Qwen4-35B-A3B onto a 16 GB card (7 tok/s). It now uses llama-server's own fitting, which keeps MoE experts in RAM.
+- **"Search your memory for ..." searches it.** On every model tested, Layla answered from the chat instead: the quick-answer shortcut took the message as a plain question and the memory tools never ran. When you ask her to check her memory, she now searches first.
+- **Reading a folder by mistake tells the model what is in it.** `read_file` on a folder said only "Not a file", and a 7B model retried it until the turn ran out. It now lists the folder and names a file to read.
+- **Only uncensored models are recommended or downloaded**, on every hardware tier from 2 GB to Blackwell: jinx, abliterated builds, Dolphin, Hermes, Heretic. 20 of 36 catalog models, including every default, were stock refusal-trained builds. See [MODELS.md](MODELS.md).
+- **A tool call cut off inside its arguments is asked for again with more room**, instead of running with half its arguments.
+
 ## [1.7.7] — 2026-12-31
 
 ### Security

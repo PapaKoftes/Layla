@@ -35,5 +35,5 @@ def test_uncensored_first_toggle_off_keeps_all():
     on = ms.models_for_picker(64.0, 0, uncensored_first=True)
     off = ms.models_for_picker(64.0, 0, uncensored_first=False)
     assert {m["filename"] for m in on["models"]} == {m["filename"] for m in off["models"]}
-    # with a big RAM budget the restricted models still appear, just not first
-    assert any(not m["uncensored"] for m in off["models"])
+    # The catalog is uncensored-only now (test_only_uncensored_models_are_offered), so the toggle only reorders.
+    assert all(m["uncensored"] for m in off["models"])

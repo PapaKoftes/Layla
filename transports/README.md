@@ -77,14 +77,14 @@ Transport turns are **untrusted input**, so the adapter is fail-closed:
 
 ## Inbound security
 
-By default, anyone who can message the bot can reach your local Layla. For
-DM-style bots, **set an allowlist and/or pairing**:
+By default the bot answers **no one** until you name who may use it. A refused user is told their id
+(e.g. `telegram:123`) so you can add it. **Set an allowlist and/or pairing**:
 
 | Mechanism | Env / config | Behavior |
 |-----------|----------------|----------|
 | Allowlist | `LAYLA_TRANSPORT_ALLOWLIST` (comma-separated user ids) or `transport_allowlist` in `runtime_config.json` | Only listed ids (or `platform:id`, e.g. `telegram:123`) can chat. |
 | Pairing | `LAYLA_TRANSPORT_PAIRING_SECRET` (env only — do not commit) | User sends once: `/pair <secret>`. Id is stored in repo-root `.layla_transport_paired.json` (gitignored). |
-| Strict mode | `transport_require_allowlist`: `true` | If neither allowlist nor pairing secret is set, **all inbound is denied** (catches misconfiguration). |
+| Open mode | `transport_open_to_anyone`: `true` | Anyone who can message the bot may chat. Off by default; the old `transport_require_allowlist` is no longer read. |
 
 Platforms: `telegram`, `slack`, `discord`.
 
@@ -95,8 +95,7 @@ Add to `agent/runtime_config.json`:
 "slack_bot_token": "...",
 "slack_app_token": "...",
 "telegram_bot_token": "...",
-"transport_allowlist": "12345,67890",
-"transport_require_allowlist": false
+"transport_allowlist": "12345,67890"
 ```
 
 ## Optional dependencies

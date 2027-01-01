@@ -349,7 +349,7 @@ jobs:
           models = data_dir / "models"
           models.mkdir(parents=True, exist_ok=True)
           d = json.load(open("agent/models/model_catalog.json"))
-          m = next(x for x in d["models"] if x.get("name") == "smolLM2-360M-Q2_K")
+          m = next(x for x in d["models"] if x.get("name") == "qwen2.5-coder-0.5b-abliterated-Q4_K_M")
           r = download_model(m, models_dir=models, progress=False)
           assert r.get("ok"), r
           fn = r["filename"]
@@ -434,7 +434,7 @@ jobs:
           sys.path.insert(0, "agent")
           from install.model_downloader import download_model
           d = json.load(open("agent/models/model_catalog.json"))
-          m = next(x for x in d["models"] if x.get("name") == "qwen2.5-coder-3b-instruct-Q4_K_M")
+          m = next(x for x in d["models"] if x.get("name") == "qwen2.5-coder-3b-abliterated-Q4_K_M")
           r = download_model(m, models_dir=Path("models"), progress=False)
           assert r.get("ok"), r
           # hard-fail on filename drift instead of letting the test skip silently
@@ -445,7 +445,7 @@ jobs:
         working-directory: agent
         env:
           LAYLA_TEST_REAL_LLM: "1"   # opt out of the conftest _block_llama_cpp_on_ci guard — this job WANTS the real model
-          LAYLA_BENCH_MODEL: ../models/Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf
+          LAYLA_BENCH_MODEL: ../models/Qwen2.5-Coder-3B-Instruct-abliterated-Q4_K_M.gguf
           LAYLA_BENCH_FLOOR: "0.6"        # core fundamentals floor
           LAYLA_BENCH_HARD_FLOOR: "0.5"   # discriminating hard tier floor (DP/stacks/parsing)
         run: |
@@ -482,9 +482,8 @@ jobs:
           sys.path.insert(0, "agent")
           from install.model_downloader import download_model
           d = json.load(open("agent/models/model_catalog.json"))
-          # Q4_K_M, not Q2_K: same 360M size (CI-fast) but far more coherent. Q2 is so
-          # degraded it floods leaks/tool-loops and can't clear a meaningful floor.
-          m = next(x for x in d["models"] if x.get("name") == "smolLM2-360M-Q4_K_M")
+          # The smallest abliterated model (0.4 GB, CI-fast). Q4_K_M: Q2 floods leaks/tool-loops.
+          m = next(x for x in d["models"] if x.get("name") == "qwen2.5-coder-0.5b-abliterated-Q4_K_M")
           r = download_model(m, models_dir=Path("models"), progress=False)
           assert r.get("ok"), r
           print("downloaded:", r.get("filename"))
@@ -493,7 +492,7 @@ jobs:
         working-directory: agent
         run: |
           cat > runtime_config.json << 'EOF'
-          { "model_filename": "SmolLM2-360M-Instruct-Q4_K_M.gguf", "use_chroma": false,
+          { "model_filename": "Qwen2.5-Coder-0.5B-Instruct-abliterated-Q4_K_M.gguf", "use_chroma": false,
             "sandbox_root": "/tmp/layla-ci", "max_tool_calls": 3, "max_runtime_seconds": 60,
             "n_ctx": 2048, "n_gpu_layers": 0, "scheduler_study_enabled": false,
             "embedder_prewarm_enabled": false }

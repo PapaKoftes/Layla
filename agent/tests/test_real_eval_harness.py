@@ -150,7 +150,7 @@ def test_run_memory_uses_last_turn_and_shared_conversation(monkeypatch):
 # ── Runner isolation (never the operator's data) ──────────────────────────────
 
 def test_build_isolated_config_is_ci_shaped():
-    cfg = rre.build_isolated_config("SmolLM2-360M-Instruct-Q4_K_M.gguf", "/models", "/sandbox")
+    cfg = rre.build_isolated_config("Qwen2.5-Coder-0.5B-Instruct-abliterated-Q4_K_M.gguf", "/models", "/sandbox")
     assert cfg["use_chroma"] is False
     assert cfg["n_gpu_layers"] == 0
     assert cfg["scheduler_study_enabled"] is False

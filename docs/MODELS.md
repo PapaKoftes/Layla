@@ -63,85 +63,75 @@ The general **companion** default is a Qwen2.5-3B *Instruct* build (better conve
 CPU-only *potato* box expect tens of seconds per reply for a 3B — the quality is there, latency is the
 tradeoff (see the [hardware tiers](#tier-benchmarks) for the speed range per class).
 
-### Model catalog — the 42 shipped picks
+### Model catalog — the 34 shipped picks, all uncensored
 
-Every entry is hardware-filtered at selection time; **RAM** is the minimum Layla requires before it
-will offer the model. **Uncensored** reflects the catalog's low-restriction content policy (a
-deliberate, on-by-default product choice).
+Generated from `agent/models/model_catalog.json`. Every entry is jinx, abliterated (refusal direction removed) or an
+uncensored finetune; `test_only_uncensored_models_are_offered.py` fails if a stock model is added. **RAM** is the
+minimum Layla requires before it offers the model; entries are hardware-filtered at selection time.
 
-### General — Strong all-round capability, low restrictions
+### General — strong all-round capability
 
-| Model | Size | RAM | Uncensored | Notes |
-|-------|------|-----|:----------:|-------|
-| `qwen2.5-1.5b-instruct-Q4_K_M` | 1.5B | 3 GB | no | Qwen2.5 1.5B (~1GB). Multilingual; ideal as a small translation/intent helper. |
-| `qwen2.5-3b-instruct-Q4_K_M` | 3B | 4 GB | no | Qwen2.5 3B (~2GB). Multilingual general chat; good Spanish for a small model. |
-| `jinx-7b-v2-Q4_K_M` | 7B | 6 GB | yes | Jinx 7B. No restrictions. 6GB VRAM. Best for 8GB cards. |
-| `jinx-7b-v2-Q5_K_M` | 7B | 8 GB | yes | Jinx 7B Q5. Higher quality, same base. |
-| `dolphin-3.0-llama3.1-8b-Q4_K_M` | 8B | 8 GB | yes | Dolphin 3.0 Llama 3.1 8B. Latest Dolphin series. No restrictions. |
-| `dolphin-2.9.4-llama3.1-8b-Q4_K_M` | 8B | 8 GB | yes | Dolphin 2.9.4 Llama 3.1 8B. Uncensored, strong function calling. |
-| `hermes-3-llama-3.1-8b-Q4_K_M` | 8B | 8 GB | yes | Hermes 3 Llama 3.1 8B. Minimal refusals. Strong instruction following. |
-| `wizardlm-2-7b-Q4_K_M` | 7B | 8 GB | yes | WizardLM 2 7B. Instruction-tuned, capable. Low restrictions. 8GB VRAM. |
-| `hermes-3-llama-3.1-8b-Q5_K_M` | 8B | 10 GB | yes | Hermes 3 Llama 3.1 8B Q5. Higher quality. |
-| `dolphin-2.9.3-mistral-nemo-12b-Q4_K_M` | 12B | 12 GB | yes | Dolphin 2.9.3 Mistral Nemo 12B. Uncensored. 128K context window. |
-| `mistral-nemo-12b-heretic-Q4_K_S` | 12B | 12 GB | yes | Mistral Nemo 12B Heretic. Uncensored. 128K context. |
-| `solar-10.7b-instruct-v1-Q4_K_M` | 10.7B | 12 GB | yes | Solar 10.7B. Strong 10B class model. Very capable for size. 12GB VRAM. |
-| `qwen2.5-14b-instruct-Q4_K_M` | 14B | 14 GB | no | Qwen 2.5 14B. Strong general model. Chinese + English bilingual. Low refusals. |
-| `jinx-20b-Q2_K` | 20B | 16 GB | yes | Jinx 20B Q2. Fits 8GB VRAM. Quality tradeoff. |
-| `mistral-small-24b-instruct-Q4_K_M` | 24B | 20 GB | yes | Mistral Small 24B. Open weights, low restrictions. 16GB VRAM sweet spot. |
-| `jinx-20b-Q4_K_M` | 20B | 24 GB | yes | Jinx 20B. No restrictions. Default pick. 12GB+ VRAM or 24GB RAM. |
-| `jinx-20b-Q5_K_M` | 20B | 28 GB | yes | Jinx 20B Q5. Best quality tier for 14GB VRAM. |
+| Model | Size | RAM | Source | Notes |
+|---|---|---|---|---|
+| `qwen2.5-1.5b-abliterated-Q4_K_M` | 1.5B | 3 GB | [mradermacher/Qwen2.5-1.5B-Instruct-abliterated-GGUF](https://huggingface.co/mradermacher/Qwen2.5-1.5B-Instruct-abliterated-GGUF) | Qwen 2.5 1.5B general, abliterated. 1.0 GB. |
+| `qwen2.5-3b-abliterated-Q4_K_M` | 3B | 4 GB | [mradermacher/Qwen2.5-3B-Instruct-abliterated-GGUF](https://huggingface.co/mradermacher/Qwen2.5-3B-Instruct-abliterated-GGUF) | Qwen 2.5 3B general, abliterated. 1.9 GB. |
+| `dolphin-2.9.4-llama3.1-8b-Q4_K_M` | 8B | 8 GB | [cognitivecomputations/dolphin-2.9.4-llama3.1-8b-gguf](https://huggingface.co/cognitivecomputations/dolphin-2.9.4-llama3.1-8b-gguf) | Dolphin 2.9.4 Llama 3.1 8B. Uncensored, strong function calling. |
+| `dolphin-3.0-llama3.1-8b-Q4_K_M` | 8B | 8 GB | [mradermacher/Dolphin3.0-Llama3.1-8B-GGUF](https://huggingface.co/mradermacher/Dolphin3.0-Llama3.1-8B-GGUF) | Dolphin 3.0 Llama 3.1 8B. Latest Dolphin series. No restrictions. |
+| `hermes-3-llama-3.1-8b-Q4_K_M` | 8B | 8 GB | [bartowski/Hermes-3-Llama-3.1-8B-GGUF](https://huggingface.co/bartowski/Hermes-3-Llama-3.1-8B-GGUF) | Hermes 3 Llama 3.1 8B. Minimal refusals. Strong instruction following. |
+| `hermes-3-llama-3.1-8b-Q5_K_M` | 8B | 10 GB | [bartowski/Hermes-3-Llama-3.1-8B-GGUF](https://huggingface.co/bartowski/Hermes-3-Llama-3.1-8B-GGUF) | Hermes 3 Llama 3.1 8B Q5. Higher quality. |
+| `dolphin-2.9.3-mistral-nemo-12b-Q4_K_M` | 12B | 12 GB | [cognitivecomputations/dolphin-2.9.3-mistral-nemo-12b-gguf](https://huggingface.co/cognitivecomputations/dolphin-2.9.3-mistral-nemo-12b-gguf) | Dolphin 2.9.3 Mistral Nemo 12B. Uncensored. 128K context window. |
+| `mistral-nemo-12b-heretic-Q4_K_S` | 12B | 12 GB | [mradermacher/Mistral-Nemo-Instruct-2407-Heretic-GGUF](https://huggingface.co/mradermacher/Mistral-Nemo-Instruct-2407-Heretic-GGUF) | Mistral Nemo 12B Heretic. Uncensored. 128K context. |
+| `solar-10.7b-instruct-v1-Q4_K_M` | 10.7B | 12 GB | [TheBloke/SOLAR-10.7B-Instruct-v1.0-GGUF](https://huggingface.co/TheBloke/SOLAR-10.7B-Instruct-v1.0-GGUF) | Solar 10.7B. Strong 10B class model. Very capable for size. 12GB VRAM. |
+| `qwen2.5-14b-abliterated-Q4_K_M` | 14B | 14 GB | [mradermacher/Qwen2.5-14B-Instruct-abliterated-GGUF](https://huggingface.co/mradermacher/Qwen2.5-14B-Instruct-abliterated-GGUF) | Qwen 2.5 14B general, abliterated (huihui-ai). 9.0 GB. |
+| `jinx-20b-Q2_K` | 20B | 16 GB | [Jinx-org/Jinx-gpt-oss-20b-GGUF](https://huggingface.co/Jinx-org/Jinx-gpt-oss-20b-GGUF) | Jinx 20B Q2. Fits 8GB VRAM. Quality tradeoff. |
+| `mistral-small-24b-instruct-Q4_K_M` | 24B | 20 GB | [bartowski/Mistral-Small-24B-Instruct-2501-GGUF](https://huggingface.co/bartowski/Mistral-Small-24B-Instruct-2501-GGUF) | Mistral Small 24B. Open weights, low restrictions. 16GB VRAM sweet spot. |
+| `jinx-20b-Q4_K_M` | 20B | 24 GB | [Jinx-org/Jinx-gpt-oss-20b-GGUF](https://huggingface.co/Jinx-org/Jinx-gpt-oss-20b-GGUF) | Jinx 20B. No restrictions. Default pick. 12GB+ VRAM or 24GB RAM. |
+| `jinx-20b-Q5_K_M` | 20B | 28 GB | [Jinx-org/Jinx-gpt-oss-20b-GGUF](https://huggingface.co/Jinx-org/Jinx-gpt-oss-20b-GGUF) | Jinx 20B Q5. Best quality tier for 14GB VRAM. |
 
-### Coding — Code generation, debugging, refactor specialists
+### Coding — code generation, debugging, refactor
 
-| Model | Size | RAM | Uncensored | Notes |
-|-------|------|-----|:----------:|-------|
-| `qwen2.5-coder-1.5b-instruct-Q4_K_M` | 1.5B | 3 GB | no | Qwen2.5 Coder 1.5B Q4 (~1.1GB). Minimal-disk floor for very constrained machines. |
-| `qwen2.5-coder-3b-instruct-Q4_K_M` | 3B | 4 GB | no | Qwen2.5 Coder 3B Q4 (~2GB). Multilingual incl. Spanish. Fast on older CPUs; light on disk. |
-| `qwen2.5-coder-7b-instruct-Q4_K_M` | 7B | 8 GB | no | Qwen 2.5 Coder 7B. Dedicated code specialist. 8GB VRAM. |
-| `qwen2.5-coder-14b-instruct-Q4_K_M` | 14B | 14 GB | no | Qwen 2.5 Coder 14B. Top-tier code generation, refactor, review. |
-| `deepseek-coder-v2-lite-instruct-Q4_K_M` | 16B | 16 GB | yes | DeepSeek Coder V2 Lite 16B (MoE). Elite code model, 236B params active 16B. 16GB VRAM. |
-| `qwen2.5-coder-32b-instruct-Q4_K_M` | 32B | 28 GB | no | Qwen 2.5 Coder 32B. Best open coding model at 24GB VRAM. Rivals GPT-4 on code. |
+| Model | Size | RAM | Source | Notes |
+|---|---|---|---|---|
+| `qwen2.5-coder-1.5b-abliterated-Q4_K_M` | 1.5B | 3 GB | [bartowski/Qwen2.5-Coder-1.5B-Instruct-abliterated-GGUF](https://huggingface.co/bartowski/Qwen2.5-Coder-1.5B-Instruct-abliterated-GGUF) | Qwen 2.5 Coder 1.5B, abliterated. 1.1 GB. |
+| `qwen2.5-coder-3b-abliterated-Q4_K_M` | 3B | 4 GB | [bartowski/Qwen2.5-Coder-3B-Instruct-abliterated-GGUF](https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-abliterated-GGUF) | Qwen 2.5 Coder 3B, abliterated (huihui-ai). 1.9 GB. Lite default for CPU-only laptops. |
+| `qwen2.5-coder-7b-abliterated-Q4_K_M` | 7B | 8 GB | [bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF](https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF) | Qwen 2.5 Coder 7B, abliterated (huihui-ai). Code specialist, 4.7 GB. Scored 88% of agent tasks on llama-server/Ollama (docs/BACKEND_BENCHMARK_2026-12.md, stock weights). |
+| `qwen2.5-coder-14b-abliterated-Q4_K_M` | 14B | 14 GB | [bartowski/Qwen2.5-Coder-14B-Instruct-abliterated-GGUF](https://huggingface.co/bartowski/Qwen2.5-Coder-14B-Instruct-abliterated-GGUF) | Qwen 2.5 Coder 14B, abliterated (huihui-ai). 9.0 GB, 12 GB VRAM. |
+| `deepseek-coder-v2-lite-instruct-Q4_K_M` | 16B | 16 GB | [bartowski/DeepSeek-Coder-V2-Lite-Instruct-GGUF](https://huggingface.co/bartowski/DeepSeek-Coder-V2-Lite-Instruct-GGUF) | DeepSeek Coder V2 Lite 16B (MoE). Elite code model, 236B params active 16B. 16GB VRAM. |
+| `qwen2.5-coder-32b-abliterated-Q4_K_M` | 32B | 28 GB | [bartowski/Qwen2.5-Coder-32B-Instruct-abliterated-GGUF](https://huggingface.co/bartowski/Qwen2.5-Coder-32B-Instruct-abliterated-GGUF) | Qwen 2.5 Coder 32B, abliterated (huihui-ai). 19.9 GB, 24 GB VRAM. |
 
-### Reasoning — Math, logic, step-by-step problem solving (DeepSeek R1 family)
+### Reasoning — math, logic, step-by-step (DeepSeek R1 family)
 
-| Model | Size | RAM | Uncensored | Notes |
-|-------|------|-----|:----------:|-------|
-| `deepseek-r1-distill-qwen-7b-Q4_K_M` | 7B | 8 GB | yes | DeepSeek R1 Distill Qwen 7B. Reasoning/math/coding on mid-range hardware. |
-| `deepseek-r1-distill-llama-8b-Q4_K_M` | 8B | 8 GB | yes | DeepSeek R1 Distill Llama 8B. Reasoning on Llama base. 8GB VRAM. |
-| `deepseek-r1-distill-qwen-14b-Q4_K_M` | 14B | 14 GB | yes | DeepSeek R1 Distill Qwen 14B. Best reasoning below 16GB VRAM. Math, analysis, code. |
-| `deepseek-r1-distill-qwen-32b-Q4_K_M` | 32B | 28 GB | yes | DeepSeek R1 Distill Qwen 32B. Elite reasoning. 24GB VRAM. |
-| `deepseek-r1-distill-llama-70b-Q4_K_M` | 70B | 48 GB | yes | DeepSeek R1 Distill Llama 70B. Maximum reasoning quality. 40GB+ VRAM. |
+| Model | Size | RAM | Source | Notes |
+|---|---|---|---|---|
+| `deepseek-r1-distill-llama-8b-Q4_K_M` | 8B | 8 GB | [bartowski/DeepSeek-R1-Distill-Llama-8B-GGUF](https://huggingface.co/bartowski/DeepSeek-R1-Distill-Llama-8B-GGUF) | DeepSeek R1 Distill Llama 8B. Reasoning on Llama base. 8GB VRAM. |
+| `deepseek-r1-distill-qwen-7b-Q4_K_M` | 7B | 8 GB | [bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF](https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF) | DeepSeek R1 Distill Qwen 7B. Reasoning/math/coding on mid-range hardware. |
+| `deepseek-r1-distill-qwen-14b-Q4_K_M` | 14B | 14 GB | [bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF](https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF) | DeepSeek R1 Distill Qwen 14B. Best reasoning below 16GB VRAM. Math, analysis, code. |
+| `deepseek-r1-distill-qwen-32b-Q4_K_M` | 32B | 28 GB | [bartowski/DeepSeek-R1-Distill-Qwen-32B-GGUF](https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-32B-GGUF) | DeepSeek R1 Distill Qwen 32B. Elite reasoning. 24GB VRAM. |
+| `deepseek-r1-distill-llama-70b-Q4_K_M` | 70B | 48 GB | [bartowski/DeepSeek-R1-Distill-Llama-70B-GGUF](https://huggingface.co/bartowski/DeepSeek-R1-Distill-Llama-70B-GGUF) | DeepSeek R1 Distill Llama 70B. Maximum reasoning quality. 40GB+ VRAM. |
 
-### Creative — Roleplay, fiction, long-form writing, minimal guardrails
+### Creative — roleplay, fiction, long-form writing
 
-| Model | Size | RAM | Uncensored | Notes |
-|-------|------|-----|:----------:|-------|
-| `fimbulvetr-11b-v2-Q4_K_M` | 11B | 12 GB | yes | Fimbulvetr 11B. No restrictions. Roleplay, creative writing, narrative specialist. |
-| `lumimaid-v0.2-12b-Q4_K_M` | 12B | 12 GB | yes | Lumimaid 12B. Uncensored creative/companion. Strong character work. |
-| `midnight-rose-70b-Q4_K_M` | 70B | 48 GB | yes | Midnight Rose 70B. Uncensored flagship for creative, narrative, and roleplay. 40GB+ VRAM. |
+| Model | Size | RAM | Source | Notes |
+|---|---|---|---|---|
+| `lumimaid-v0.2-12b-Q4_K_M` | 12B | 12 GB | [bartowski/Lumimaid-v0.2-12B-GGUF](https://huggingface.co/bartowski/Lumimaid-v0.2-12B-GGUF) | Lumimaid 12B. Uncensored creative/companion. Strong character work. |
 
-### Fast — Under 8GB VRAM; daily driver for low-end or secondary tasks
+### Fast — under 8 GB; for low-end machines
 
-| Model | Size | RAM | Uncensored | Notes |
-|-------|------|-----|:----------:|-------|
-| `qwen2.5-coder-0.5b-instruct-Q4_K_M` | 0.5B | 1 GB | no | Qwen2.5 Coder 0.5B — speculative-decoding draft for the 7B/14B coder (same tokenizer). |
-| `smolLM2-360M-Q2_K` | 360M | 2 GB | no | SmolLM 360M Q2. Minimum viable model. 2GB RAM. |
-| `smolLM2-360M-Q4_K_M` | 360M | 3 GB | no | SmolLM 360M Q4. 3GB RAM. Entry-level hardware. |
-| `tinydolphin-1.1b-Q4_K_M` | 1.1B | 3 GB | yes | TinyDolphin 1.1B. Uncensored. 3GB RAM. Old/slow PCs. |
-| `dolphin-2.6-mistral-7b-Q3_K_M` | 7B | 5 GB | yes | Dolphin 2.6 Mistral 7B Q3. 5GB VRAM. Smallest full uncensored. |
-| `dolphin-2.6-mistral-7b-Q4_K_M` | 7B | 6 GB | yes | Dolphin 2.6 Mistral 7B. Fast, uncensored. 6GB VRAM. |
+| Model | Size | RAM | Source | Notes |
+|---|---|---|---|---|
+| `qwen2.5-coder-0.5b-abliterated-Q4_K_M` | 0.5B | 1 GB | [bartowski/Qwen2.5-Coder-0.5B-Instruct-abliterated-GGUF](https://huggingface.co/bartowski/Qwen2.5-Coder-0.5B-Instruct-abliterated-GGUF) | Qwen 2.5 Coder 0.5B, abliterated. 0.4 GB: the smallest model, for 2 GB machines. |
+| `tinydolphin-1.1b-Q4_K_M` | 1.1B | 3 GB | [v8karlo/UNCENSORED-TinyDolphin-2.8.1-1.1b-Q4_K_M-GGUF](https://huggingface.co/v8karlo/UNCENSORED-TinyDolphin-2.8.1-1.1b-Q4_K_M-GGUF) | TinyDolphin 1.1B. Uncensored. 3GB RAM. Old/slow PCs. |
+| `dolphin-2.6-mistral-7b-Q3_K_M` | 7B | 5 GB | [TheBloke/dolphin-2.6-mistral-7B-GGUF](https://huggingface.co/TheBloke/dolphin-2.6-mistral-7B-GGUF) | Dolphin 2.6 Mistral 7B Q3. 5GB VRAM. Smallest full uncensored. |
+| `dolphin-2.6-mistral-7b-Q4_K_M` | 7B | 6 GB | [TheBloke/dolphin-2.6-mistral-7B-GGUF](https://huggingface.co/TheBloke/dolphin-2.6-mistral-7B-GGUF) | Dolphin 2.6 Mistral 7B. Fast, uncensored. 6GB VRAM. |
 
-### Flagship — 40GB+ VRAM; maximum quality, no restrictions
+### Flagship — 40 GB+; maximum quality
 
-| Model | Size | RAM | Uncensored | Notes |
-|-------|------|-----|:----------:|-------|
-| `dolphin-2.9-llama3-70b-Q2_K` | 70B | 32 GB | yes | Dolphin 2.9 Llama 3 70B Q2. 32GB system RAM. Quality tradeoff. |
-| `dolphin-2.9-llama3-70b-Q4_K_M` | 70B | 40 GB | yes | Dolphin 2.9 Llama 3 70B. Flagship uncensored. 40GB+ VRAM. |
-| `dolphin-3.0-llama3.3-70b-Q4_K_M` | 70B | 40 GB | yes | Dolphin 3.0 Llama 3.3 70B. Latest flagship. No restrictions. Best for 48GB VRAM. |
-| `hermes-3-llama-3.1-70b-uncensored-Q4_K_M` | 70B | 40 GB | yes | Hermes 3 Llama 3.1 70B Uncensored. No restrictions. 40GB+ VRAM. |
-| `qwen2.5-72b-instruct-Q4_K_M` | 72B | 48 GB | no | Qwen 2.5 72B. Flagship general model. Near GPT-4 class. 40GB+ VRAM. |
-
----
+| Model | Size | RAM | Source | Notes |
+|---|---|---|---|---|
+| `dolphin-2.9-llama3-70b-Q2_K` | 70B | 32 GB | [bartowski/dolphin-2.9.1-llama-3-70b-GGUF](https://huggingface.co/bartowski/dolphin-2.9.1-llama-3-70b-GGUF) | Dolphin 2.9 Llama 3 70B Q2. 32GB system RAM. Quality tradeoff. |
+| `dolphin-2.9-llama3-70b-Q4_K_M` | 70B | 40 GB | [bartowski/dolphin-2.9.1-llama-3-70b-GGUF](https://huggingface.co/bartowski/dolphin-2.9.1-llama-3-70b-GGUF) | Dolphin 2.9 Llama 3 70B. Flagship uncensored. 40GB+ VRAM. |
+| `hermes-3-llama-3.1-70b-uncensored-Q4_K_M` | 70B | 40 GB | [mradermacher/Hermes-3-Llama-3.1-70B-Uncensored-GGUF](https://huggingface.co/mradermacher/Hermes-3-Llama-3.1-70B-Uncensored-GGUF) | Hermes 3 Llama 3.1 70B Uncensored. No restrictions. 40GB+ VRAM. |
+| `qwen2.5-72b-abliterated-Q4_K_M` | 72B | 48 GB | [mradermacher/Qwen2.5-72B-Instruct-abliterated-GGUF](https://huggingface.co/mradermacher/Qwen2.5-72B-Instruct-abliterated-GGUF) | Qwen 2.5 72B general, abliterated (huihui-ai). 47 GB. |
 
 ## Dynamic Hardware Optimization
 

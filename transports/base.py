@@ -94,28 +94,29 @@ def get_inbound_transport_security() -> dict[str, Any]:
       LAYLA_TRANSPORT_PAIRING_SECRET — if set, new users must send `/pair <secret>` once
     Config (runtime_safety.load_config):
       transport_allowlist — same as env if env empty
-      transport_require_allowlist — if true, deny all when neither allowlist nor pairing secret is configured
+      transport_open_to_anyone — if true, anyone who can message the bot may chat when neither an allowlist nor a
+        pairing secret is set. Default false: the bot answers nobody until the operator names who may use it.
+    The old transport_require_allowlist is not read: the settings template wrote it as false into every install,
+    so that false says nothing about what the operator chose, and it left every bot open to anyone.
     """
     allow_env = os.environ.get("LAYLA_TRANSPORT_ALLOWLIST", "").strip()
     secret = os.environ.get("LAYLA_TRANSPORT_PAIRING_SECRET", "").strip()
-    require = False
+    open_to_anyone = False
     allow_cfg = ""
     try:
         import runtime_safety
         cfg = runtime_safety.load_config()
         if not allow_env:
             allow_cfg = (cfg.get("transport_allowlist") or "").strip()
-        require = bool(cfg.get("transport_require_allowlist", False))
+        open_to_anyone = cfg.get("transport_open_to_anyone") is True
     except Exception:
         cfg = {}
     allow_raw = allow_env or allow_cfg
     allowlist = _parse_id_list(allow_raw)
-    misconfigured = require and not allowlist and not secret
     return {
         "allowlist": allowlist,
         "pairing_secret": secret,
-        "transport_require_allowlist": require,
-        "misconfigured": misconfigured,
+        "open_to_anyone": open_to_anyone,
     }
 
 
@@ -176,15 +177,6 @@ def check_transport_inbound(
     on success we persist `platform:user_id` and reply with a short confirmation.
     """
     sec = get_inbound_transport_security()
-    if sec["misconfigured"]:
-        logger.error(
-            "transport_require_allowlist is true but no allowlist or pairing secret; denying all inbound"
-        )
-        return (
-            False,
-            "Transport security is misconfigured (require allowlist but no allowlist or pairing secret).",
-        )
-
     plat = platform.strip().lower()
     uid = str(user_id).strip()
     allowlist: set[str] = sec["allowlist"]
@@ -225,7 +217,15 @@ def check_transport_inbound(
             "or complete pairing.",
         )
 
-    return True, None
+    if sec.get("open_to_anyone"):
+        return True, None
+    # Nobody named yet: answer no one, and tell this person the id the operator needs.
+    logger.warning("transport: refused %s:%s (no allowlist or pairing secret is set)", plat, uid)
+    return (
+        False,
+        f"This Layla only answers people her operator allows. Your id is {plat}:{uid}; "
+        "the operator adds it to transport_allowlist (or sets a pairing code).",
+    )
 
 
 def call_layla_sync(

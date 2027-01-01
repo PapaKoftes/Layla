@@ -112,6 +112,29 @@ def _ram_budget_gib(cfg: dict) -> int:
     return max(1, min(want, spare)) if spare >= 1 else 0
 
 
+_help_cache: dict[tuple[str, float], str] = {}
+
+
+def _supports_flag(exe: Path, flag: str) -> bool:
+    """True when ``exe --help`` lists ``flag``. Cached per binary (path + mtime); any failure means no."""
+    try:
+        key = (str(exe.resolve()), exe.stat().st_mtime)
+    except OSError:
+        return False
+    if key not in _help_cache:
+        try:
+            r = subprocess.run([str(exe), "--help"], capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=20, cwd=str(exe.parent),
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            _help_cache[key] = (r.stdout or "") + (r.stderr or "")
+        except (OSError, subprocess.SubprocessError) as e:
+            logger.warning("model server: could not read %s --help: %s", exe, e)
+            _help_cache[key] = ""
+    text = _help_cache[key]
+    return any(tok == flag or tok.startswith(flag + ",") or tok.startswith(flag + "=")
+               for tok in text.replace("\t", " ").split())
+
+
 def build_command(cfg: dict) -> tuple[list[str], dict[str, str], Path]:
     """Return (argv, env, cwd) for the configured engine. Raises ValueError with an operator-facing reason."""
     engine = str(cfg.get("model_server_engine") or "basalt").strip().lower()
@@ -159,8 +182,17 @@ def build_command(cfg: dict) -> tuple[list[str], dict[str, str], Path]:
             exe = root / "bin" / f"llama-server{exe_suffix}"
         if not exe.is_file():
             raise ValueError(f"llama-server not found in {root}")
-        return [str(exe), "-m", str(model.resolve()), "--host", "127.0.0.1", "--port", str(port), "-c", str(ctx),
-                "-ngl", "999", "--reasoning", "off", "--alias", alias, "--jinja"], env, exe.parent
+        # No -ngl: llama-server's own default (-ngl auto with --fit on) sizes the GPU share to free VRAM and
+        # keeps MoE expert weights in RAM when the model is bigger than the card. MEASURED: "-ngl 999" forced
+        # all of Qwen4-35B-A3B Q4_K_M onto a 16 GB card: 7 tok/s and a 42 s cold start.
+        argv = [str(exe), "-m", str(model.resolve()), "--host", "127.0.0.1", "--port", str(port), "-c", str(ctx),
+                "--reasoning", "off"]
+        # gpt-oss / jinx ignore "--reasoning off" and still write hidden reasoning before every reply. MEASURED
+        # on b13132, jinx-20b, "say hi": ~200 hidden tokens, TTFT median 3.55 s; with --reasoning-budget 0:
+        # 0 reasoning chars, 0.69 s. Older builds lack the flag and refuse to start with it, so only when listed.
+        if _supports_flag(exe, "--reasoning-budget"):
+            argv += ["--reasoning-budget", "0"]
+        return argv + ["--alias", alias, "--jinja"], env, exe.parent
     raise ValueError(f"model_server_engine must be 'basalt' or 'llama_server', not {engine!r}")
 
 

@@ -23,13 +23,14 @@
 param(
   [Parameter(Mandatory = $true)][string]$Installer,
   [int]$Port = 8211,
-  [string]$ModelUrl = "https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/resolve/main/SmolLM2-360M-Instruct-Q4_K_M.gguf",
-  [string]$ModelFile = "SmolLM2-360M-Instruct-Q4_K_M.gguf"
+  [string]$ModelUrl = "https://huggingface.co/bartowski/Qwen2.5-Coder-0.5B-Instruct-abliterated-GGUF/resolve/main/Qwen2.5-Coder-0.5B-Instruct-abliterated-Q4_K_M.gguf",
+  [string]$ModelFile = "Qwen2.5-Coder-0.5B-Instruct-abliterated-Q4_K_M.gguf"
 )
 $ErrorActionPreference = "Stop"
 $base = "http://127.0.0.1:$Port"
 $dataDir = Join-Path $env:LOCALAPPDATA "Layla"
-$appDir = Join-Path $env:ProgramFiles "Layla"
+# Per-user by default (no admin): %LOCALAPPDATA%\Programs\Layla. Program Files only for an "all users" install.
+$appDir = Join-Path $env:LOCALAPPDATA "Programs\Layla"
 $script:proc = $null
 
 function Fail([string]$msg) {
@@ -60,7 +61,7 @@ Write-Host "==> clean box: no python on PATH, no $dataDir"
 # --- 1. Silent install, exactly the shipped .exe ---------------------------------------------------------
 $instLog = Join-Path $env:TEMP "layla_install.log"
 Write-Host "==> installing $Installer"
-$p = Start-Process -FilePath $Installer -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LOG=$instLog") -Wait -PassThru
+$p = Start-Process -FilePath $Installer -ArgumentList @("/VERYSILENT", "/CURRENTUSER", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LOG=$instLog") -Wait -PassThru
 if ($p.ExitCode -ne 0) { if (Test-Path $instLog) { Get-Content $instLog -Tail 40 }; Fail "installer exit code $($p.ExitCode)" }
 $exe = Join-Path $appDir "layla.exe"
 if (-not (Test-Path $exe)) { Fail "installed layla.exe missing at $exe" }

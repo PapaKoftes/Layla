@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -138,6 +139,23 @@ def build_decision_grammar(valid_tools: Iterable[str] | None) -> str:
     ) + "\n"
 
 
+# Room for a tool call's arguments (a patch, a script, a file body) once the tool itself is known.
+ARGS_MAX_TOKENS = 1024
+_CHOSEN_TOOL = re.compile(r'^\s*\{\s*"action"\s*:\s*"tool"\s*,\s*"tool"\s*:\s*"([^"\\]+)"')
+
+
+def cut_off_tool_choice(text: str, valid_tools: Iterable[str]) -> str | None:
+    """The tool named by a decision that did not parse, or None.
+
+    The decision budget (80 tokens) is shared by the choice of tool and its arguments, so a freely chosen
+    apply_patch / run_python / long shell call is cut off inside "args": the choice is made and readable, only the
+    arguments are missing. The caller asks again for exactly that tool with ARGS_MAX_TOKENS. Call this only when
+    parse_decision returned None: a decision that fits costs no second request.
+    """
+    m = _CHOSEN_TOOL.match(text or "")
+    return m.group(1) if m and m.group(1) != "reason" and m.group(1) in valid_tools else None
+
+
 def gbnf_decoding_available() -> bool:
     """True if llama.cpp's grammar sampler is importable (no model needed to check)."""
     try:
@@ -206,13 +224,90 @@ def run_gbnf_agent_decision(
     try:
         from decision_schema import parse_decision
 
-        return parse_decision(text, valid_tools)
+        decision = parse_decision(text, valid_tools)
     except Exception as e:
         logger.debug("gbnf: parse_decision failed: %s", e)
         return None
+    if decision is None and max_tokens < ARGS_MAX_TOKENS and (chosen := cut_off_tool_choice(text, valid_tools)):
+        # Ends after one retry: the second call already has the full budget.
+        return run_gbnf_agent_decision(
+            llm, prompt, max_tokens=ARGS_MAX_TOKENS, temperature=temperature, valid_tools=valid_tools,
+            force_tool=chosen,
+        )
+    return decision
 
 
 _grammar_refused: set[str] = set()
+# llama.cpp servers whose chat endpoint rejects grammar output. Live (2026-12-31, jinx-20b / gpt-oss on llama-server
+# b13132 --jinja): every constrained decision came back "HTTP 500: The model produced output that does not match the
+# expected peg-native format" - the server parses that model's replies in its own channel format, and grammar JSON is
+# not in it - so no tool ever ran and the model answered from nothing ("the file is config.json"). For these, the
+# server still renders the prompt with the model's template (/apply-template) and /completion takes the grammar raw.
+_raw_completion_servers: set[str] = set()
+
+
+def _chat_parser_rejected(text: str) -> bool:
+    """inference_router._request_failed_message for a 500 from llama-server's chat-format parser."""
+    return "refused the request (HTTP 500)" in text and "format" in text
+
+
+def _templated_completion(cfg: dict, url: str, prompt: str, grammar: str, *, max_tokens: int, temperature: float,
+                          top_p: float, repeat_penalty: float, top_k: int, timeout: float) -> str | None:
+    """The same single user message, rendered by the server's chat template, completed under ``grammar`` without the
+    chat endpoint's reply parsing. ``None`` when the server lacks either endpoint or the call fails."""
+    import urllib.request
+
+    from services.llm.inference_router import _auth_headers
+    from services.llm.llm_gateway import llm_serialize_lock
+
+    def _post(path: str, body: dict) -> dict:
+        req = urllib.request.Request(url + path, data=json.dumps(body).encode("utf-8"), headers=_auth_headers(cfg))
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8") or "{}")
+
+    try:
+        with llm_serialize_lock:
+            rendered = _post("/apply-template", {"messages": [{"role": "user", "content": prompt}],
+                                                 "chat_template_kwargs": {"enable_thinking": False}})
+            text_prompt = rendered.get("prompt") if isinstance(rendered, dict) else None
+            if not isinstance(text_prompt, str) or not text_prompt:
+                return None
+            out = _post("/completion", {"prompt": text_prompt, "grammar": grammar, "n_predict": max_tokens,
+                                        "temperature": temperature, "top_p": top_p, "top_k": top_k,
+                                        "repeat_penalty": repeat_penalty, "cache_prompt": True})
+    except Exception as e:
+        logger.debug("gbnf remote: templated completion on %s failed: %s", url, e)
+        return None
+    content = out.get("content") if isinstance(out, dict) else None
+    return content if isinstance(content, str) else None
+
+
+def _remote_grammar_text(cfg: dict, prompt: str, grammar: str, *, max_tokens: int, temperature: float,
+                         top_p: float, repeat_penalty: float, top_k: int, timeout: float) -> str:
+    """Grammar-constrained text from the configured llama.cpp server: the chat endpoint, or, where its reply parser
+    rejects grammar output, the template + raw completion route (remembered per server)."""
+    from services.llm.inference_router import run_completion_openai_compatible
+    from services.llm.llm_gateway import llm_serialize_lock
+
+    url = (cfg.get("llama_server_url") or "").strip().rstrip("/")
+    text = ""
+    if url not in _raw_completion_servers:
+        out = run_completion_openai_compatible(
+            cfg, prompt, max_tokens, temperature, top_p, repeat_penalty, top_k, [], False, timeout,
+            llm_serialize_lock, model_name=cfg.get("remote_model_name") or "layla", extra_body={"grammar": grammar},
+        )
+        text = ((out or {}).get("choices") or [{}])[0].get("message", {}).get("content") or ""
+        if not _chat_parser_rejected(text):
+            return text
+    raw = _templated_completion(cfg, url, prompt, grammar, max_tokens=max_tokens, temperature=temperature,
+                                top_p=top_p, repeat_penalty=repeat_penalty, top_k=top_k, timeout=timeout)
+    if raw is None:
+        return text
+    if url not in _raw_completion_servers:
+        _raw_completion_servers.add(url)
+        logger.info("model server %s rejects grammar output on its chat endpoint; tool decisions use "
+                    "/apply-template + /completion there", url)
+    return raw
 
 
 def run_remote_gbnf_agent_decision(
@@ -232,7 +327,7 @@ def run_remote_gbnf_agent_decision(
     caller falls through to its unconstrained chain, exactly as the local path does.
     """
     try:
-        from services.llm.inference_router import is_llama_cpp_server, run_completion_openai_compatible
+        from services.llm.inference_router import is_llama_cpp_server
 
         if not is_llama_cpp_server(cfg):
             return None
@@ -243,16 +338,11 @@ def run_remote_gbnf_agent_decision(
             grammar_text = build_forced_tool_grammar(force_tool)
         else:
             grammar_text = build_decision_grammar(valid_tools)
-        from services.llm.llm_gateway import llm_serialize_lock
-
-        out = run_completion_openai_compatible(
-            cfg, prompt, max_tokens, temperature,
-            float(cfg.get("top_p", 0.95)), float(cfg.get("repeat_penalty", 1.1)), max(1, int(cfg.get("top_k", 40))),
-            [], False, 120, llm_serialize_lock,
-            model_name=cfg.get("remote_model_name") or "layla",
-            extra_body={"grammar": grammar_text},
+        text = _remote_grammar_text(
+            cfg, prompt, grammar_text, max_tokens=max_tokens, temperature=temperature,
+            top_p=float(cfg.get("top_p", 0.95)), repeat_penalty=float(cfg.get("repeat_penalty", 1.1)),
+            top_k=max(1, int(cfg.get("top_k", 40))), timeout=120,
         )
-        text = ((out or {}).get("choices") or [{}])[0].get("message", {}).get("content") or ""
     except Exception as e:
         logger.debug("gbnf remote: constrained completion failed: %s", e)
         return None
@@ -269,10 +359,17 @@ def run_remote_gbnf_agent_decision(
     try:
         from decision_schema import parse_decision
 
-        return parse_decision(text, valid_tools)
+        decision = parse_decision(text, valid_tools)
     except Exception as e:
         logger.debug("gbnf remote: parse_decision failed: %s", e)
         return None
+    if decision is None and max_tokens < ARGS_MAX_TOKENS and (chosen := cut_off_tool_choice(text, valid_tools)):
+        # Ends after one retry: the second call already has the full budget.
+        return run_remote_gbnf_agent_decision(
+            cfg, prompt, max_tokens=ARGS_MAX_TOKENS, temperature=temperature, valid_tools=valid_tools,
+            force_tool=chosen,
+        )
+    return decision
 
 
 def run_remote_choice(cfg: dict, prompt: str, choices: list[str], *, max_items: int = 1,
@@ -282,7 +379,7 @@ def run_remote_choice(cfg: dict, prompt: str, choices: list[str], *, max_items: 
     For a quick judgement before a turn, so it never waits for an engine that is still loading: ``None`` when no
     llama.cpp-compatible server is ready, or on any miss."""
     try:
-        from services.llm.inference_router import is_llama_cpp_server, run_completion_openai_compatible
+        from services.llm.inference_router import is_llama_cpp_server
 
         if cfg.get("model_server_enabled"):
             from services.llm import model_server
@@ -294,13 +391,8 @@ def run_remote_choice(cfg: dict, prompt: str, choices: list[str], *, max_items: 
             return None
         item = "item ::= " + " | ".join(json.dumps(c) for c in choices)
         root = "root ::= item" + ' ("," item)?' * (max_items - 1)
-        from services.llm.llm_gateway import llm_serialize_lock
-
-        out = run_completion_openai_compatible(
-            cfg, prompt, 8 * max_items, 0.0, 1.0, 1.0, 1, [], False, timeout_seconds, llm_serialize_lock,
-            model_name=cfg.get("remote_model_name") or "layla", extra_body={"grammar": root + "\n" + item},
-        )
-        text = ((out or {}).get("choices") or [{}])[0].get("message", {}).get("content") or ""
+        text = _remote_grammar_text(cfg, prompt, root + "\n" + item, max_tokens=8 * max_items, temperature=0.0,
+                                    top_p=1.0, repeat_penalty=1.0, top_k=1, timeout=timeout_seconds)
     except Exception as e:
         logger.debug("gbnf remote: choice failed: %s", e)
         return None

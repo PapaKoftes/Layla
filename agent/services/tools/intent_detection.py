@@ -94,6 +94,10 @@ def detect_intent(user_prompt: str) -> list[str]:
     if not user_prompt or not user_prompt.strip():
         return _DEFAULT_CATEGORIES
     lower = user_prompt.strip().lower()
+    from services.tools.intent_router import _is_workspace_search
+
+    if _is_workspace_search(user_prompt):  # "search the files ..." is not a web search (the "search" key below)
+        return ["filesystem", "code", "memory"]
     for keywords, cats in _INTENT_MAP.items():
         if keywords in lower:
             return list(dict.fromkeys(cats + ["memory"]))

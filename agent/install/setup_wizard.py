@@ -72,28 +72,21 @@ PURPOSE_MAP = {
     },
 }
 
-MODEL_RECOMMENDATIONS = {
-    "gpu_high": {
-        "name": "Qwen2.5-14B-Q5_K_M",
-        "size_gb": 9.4,
-        "description": "Best quality — your GPU can handle it",
-    },
-    "gpu_mid": {
-        "name": "Qwen2.5-7B-Q5_K_M",
-        "size_gb": 5.1,
-        "description": "Great balance of quality and speed",
-    },
-    "gpu_low": {
-        "name": "Qwen2.5-3B-Q5_K_M",
-        "size_gb": 2.3,
-        "description": "Fits your VRAM comfortably",
-    },
-    "cpu": {
-        "name": "Qwen2.5-3B-Q4_K_M",
-        "size_gb": 1.9,
-        "description": "Optimised for CPU-only inference",
-    },
-}
+def _recommend(hw: dict[str, Any]) -> dict[str, Any]:
+    """The catalog model for this hardware: the same pick installer_cli and the web setup make
+    (install.model_selector.recommend_kit). This wizard used to keep its own table, naming Q5_K_M builds
+    that are not in the catalog, so there was nothing to download for them."""
+    from install.model_selector import recommend_kit
+
+    vram = float(hw.get("vram_gb") or 0)
+    kit = recommend_kit({"ram_gb": float(hw.get("ram_gb") or 0), "vram_gb": vram,
+                         "acceleration_backend": "cuda" if vram > 0 else "none",
+                         "gpu_name": hw.get("gpu_name") if vram > 0 else "none"},
+                        domain="coding", prefer="balanced") or {}
+    m = kit.get("primary") or {}
+    return {"name": str(m.get("filename") or m.get("name") or ""),
+            "ram_gb": m.get("ram_required") or "?",
+            "description": str(m.get("desc") or m.get("description") or "")}
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────
@@ -311,11 +304,11 @@ def step_model(hw: dict[str, Any]) -> dict[str, Any]:
     _print_step(4, 8, "AI Model selection")
 
     tier = hw.get("hardware_tier", "cpu")
-    rec = MODEL_RECOMMENDATIONS.get(tier, MODEL_RECOMMENDATIONS["cpu"])
+    rec = _recommend(hw)
 
     print("    Based on your hardware, I recommend:")
     print(f"    Model: {rec['name']}")
-    print(f"    Size:  {rec['size_gb']} GB")
+    print(f"    Needs: {rec['ram_gb']} GB RAM")
     print(f"    Why:   {rec['description']}")
     print()
     # Be honest about HOW this pick is made (the user asked benchmarks be surfaced at setup).
@@ -323,7 +316,7 @@ def step_model(hw: dict[str, Any]) -> dict[str, Any]:
     print("    category + size. Benchmark numbers refine it only AFTER you measure on this box.")
     print("    - Speed: set benchmark_on_load: true and Layla times each model on load.")
     print("    - Coding pass@1: python scripts/benchmark_coding.py --model models/<file>.gguf")
-    print("    Default coder (Qwen2.5-Coder-3B Q4) recorded 100% pass@1 (10/10 core, 12/12 hard).")
+    print("    Default coder (Qwen2.5-Coder-3B abliterated Q4; stock weights) recorded 100% pass@1 (10/10 core, 12/12 hard).")
     print("    Full per-model reference + benchmarks: docs/MODELS.md")
     print()
 
@@ -331,7 +324,7 @@ def step_model(hw: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "model_name": rec["name"],
-        "model_size_gb": rec["size_gb"],
+        "model_ram_gb": rec["ram_gb"],
         "download_now": download,
         "hardware_tier": tier,
     }

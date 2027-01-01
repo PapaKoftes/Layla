@@ -8,7 +8,9 @@
 #define MyAppVersion "0.0.0"
 #endif
 #define MyPublisher "Layla"
-#define DefaultInstallDir "{pf}\Layla"
+; {autopf} is %LOCALAPPDATA%\Programs for a per-user install (the default) and Program Files for "all users".
+; Per-user needs no admin, and the in-app updater can then replace its own files.
+#define DefaultInstallDir "{autopf}\Layla"
 
 [Setup]
 AppId={{F3B4E2A1-7C9D-4F1E-8B2A-1D3E5F7A9B0C}}
@@ -21,7 +23,9 @@ OutputDir=.\output
 OutputBaseFilename=Layla-Setup-{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
-PrivilegesRequired=admin
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog commandline
+ChangesEnvironment=yes
 ArchitecturesInstallIn64BitMode=x64
 
 [Languages]
@@ -43,7 +47,8 @@ Filename: "{app}\layla.exe"; Description: "Launch {#MyAppName}"; Flags: nowait p
 
 [Registry]
 ; Expose install root to launcher/updater without relying on heuristics.
-Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environment"; ValueType: string; ValueName: "LAYLA_INSTALL_ROOT"; ValueData: "{app}"; Flags: preservestringtype uninsdeletevalue
+Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environment"; ValueType: string; ValueName: "LAYLA_INSTALL_ROOT"; ValueData: "{app}"; Flags: preservestringtype uninsdeletevalue; Check: IsAdminInstallMode
+Root: HKCU; Subkey: "Environment"; ValueType: string; ValueName: "LAYLA_INSTALL_ROOT"; ValueData: "{app}"; Flags: preservestringtype uninsdeletevalue; Check: not IsAdminInstallMode
 
 [Code]
 procedure InitializeWizard;

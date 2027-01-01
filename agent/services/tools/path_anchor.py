@@ -34,6 +34,8 @@ def _anchor_one(value: Any, ws: Path) -> Any:
     if not isinstance(value, str):
         return value
     raw = value.strip()
+    if raw == ":memory:":  # sql_query's in-memory database, not a file name
+        return raw
     if raw.strip("/\\.") == "":
         return str(ws)
     p = Path(raw)

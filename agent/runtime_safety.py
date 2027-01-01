@@ -1004,7 +1004,9 @@ def load_config() -> dict:
             "convo_turns": 6,
             "stop_sequences": ["\nUser:", " User:"],
             "completion_max_tokens": 256,
-            "remote_model_name": "llama3.1",
+            # Empty: inference_router picks per backend ("llama3.1" for Ollama, "layla" for an OpenAI-compatible
+            # server). A non-empty default here overrode that rule and was advertised to the LAN as a model.
+            "remote_model_name": "",
             "llama_server_url": None,
             # llama.cpp server only: ask the chat template to skip thinking, so short decision budgets get an answer.
             "remote_disable_thinking": True,
@@ -1076,6 +1078,7 @@ def load_config() -> dict:
             "litellm_api_keys": {},
             "litellm_timeout_seconds": 120,  # separate from llm_timeout_seconds (local inference)
             "litellm_max_retries": 2,
+            "litellm_api_base": "",  # server for litellm_default_model, e.g. http://127.0.0.1:8090/v1 (local Basalt)
             # ── Discord bot (Phase 2) ────────────────────────────────────
             "discord_bot_autostart": False,
             "discord_bot_token": None,
@@ -1102,7 +1105,7 @@ def load_config() -> dict:
             "slack_app_token": None,
             "telegram_bot_token": None,
             "transport_allowlist": "",
-            "transport_require_allowlist": False,
+            "transport_open_to_anyone": False,  # false: chat bridges answer only the allowlist / paired users
             "external_gateway_url": None,
             "sandbox_python_memory_limit_mb": 0,
             "max_chars_per_source": 500,

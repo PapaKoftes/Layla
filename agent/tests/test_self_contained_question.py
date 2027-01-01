@@ -99,3 +99,16 @@ def test_work_wording_without_existing_code_stays_direct():
         "which digit comes next: 2, 4, 8?", "was the budget overrun last year common?",
     ]:
         assert rb.is_self_contained_question(q), q
+
+
+def test_memory_lookups_are_not_self_contained():
+    # The golden case "tool-memory-search": the fast path answered it from the model and never searched.
+    for q in (
+        "Search your saved memory for anything you know about the operator's preferred editor and report back.",
+        "Check your memories for my dog's name",
+        "Do you remember what I said about the deadline?",
+        "What do you recall about the Basalt setup?",
+    ):
+        assert not rb.is_self_contained_question(q), q
+    # ...while a general question that merely mentions memory still takes the fast path.
+    assert rb.is_self_contained_question("What is virtual memory?")

@@ -183,6 +183,13 @@ def is_self_contained_question(goal: str) -> bool:
     # Non-greeting inputs shorter than 3 chars ("x", "?") aren't real questions — let the loop decide.
     if len(g) < 3:
         return False
+    # "Search your memory for ..." / "do you remember ..." needs search_memories. Without this, the router's
+    # fast path answered it straight from the model and the agent loop (and its memory tools) never ran:
+    # 0 of 12 live runs searched. The pattern has one owner, the intent router.
+    from services.tools.intent_router import _is_memory_lookup
+
+    if _is_memory_lookup(g):
+        return False
     # General how-to / explain / code-generation Q&A is self-contained even when it mentions
     # file/read/write/code words — but only if it doesn't point at a concrete file/repo/path AND
     # carries no hard tool signal (memory/personal/web/exec, e.g. "what's my name?").
