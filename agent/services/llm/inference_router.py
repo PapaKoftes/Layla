@@ -134,6 +134,8 @@ _tls_warned: set[str] = set()
 # a real OpenAI-style API rejects unknown fields, so they are sent only to a server that proved it is llama.cpp.
 _llama_cpp_server_cache: dict[str, bool] = {}
 _reasoning_warned: set[str] = set()
+# Template tokens that end a message INSIDE one assistant turn (harmony's analysis -> final), never the turn.
+_SERVER_TEMPLATE_MID_TURN_TOKENS = frozenset({"<|end|>"})
 # url -> most stop strings that server accepts. OpenAI's API and strict clones (Basalt) reject more than 4
 # with a 400; Layla's anti-echo list is ~27, so without this every answer to such a server came back empty.
 _stop_cap: dict[str, int] = {}
@@ -192,7 +194,7 @@ def _request_failed_message(err: Exception) -> str:
 # do you need?" instead of being told why.
 REASONING_ONLY_NOTE = (
     "The model returned only hidden reasoning and no answer (it used its whole token budget thinking). "
-    "Start the model server with thinking off (llama-server: --reasoning off) or choose a non-thinking model."
+    "Start the model server with thinking off (llama-server: --reasoning off --reasoning-budget 0) or choose a non-thinking model."
 )
 
 
@@ -237,7 +239,7 @@ def _warn_reasoning_only(url: str) -> None:
     if url not in _reasoning_warned:
         _reasoning_warned.add(url)
         logger.warning("openai_compatible %s returned reasoning but no answer: the model is thinking through its "
-                       "whole budget (llama-server: start it with --reasoning off)", url)
+                       "whole budget (llama-server: start it with --reasoning off --reasoning-budget 0)", url)
 
 
 def run_completion_openai_compatible(
@@ -274,6 +276,13 @@ def run_completion_openai_compatible(
                 return iter([msg])
             return {"choices": [{"message": {"content": msg}}]}
     model_name = model_name or cfg.get("remote_model_name") or "layla"
+    # The server applies the chat template itself, so the reply starts at "<|start|>assistant" and a harmony
+    # (gpt-oss / jinx) model writes "<|channel|>analysis<|message|>...<|end|>" BEFORE its final answer. "<|end|>"
+    # as a stop cut every such reply there. MEASURED (b13132, jinx-20b, v1's real "say hi" reply request): with
+    # --reasoning-budget 0 it stopped after 4 tokens with content "<|channel|>analysis<|message|>"; without the
+    # budget it came back reasoning-only, content "". Without "<|end|>": a real answer in 0.28 s. The in-process
+    # path keeps it: its raw prompt already ends inside the final channel (prompt_format._HARMONY_SUFFIX).
+    stop = [s for s in (stop or []) if s not in _SERVER_TEMPLATE_MID_TURN_TOKENS]
     body: dict[str, Any] = {
         "model": model_name,
         "messages": [{"role": "user", "content": prompt}],

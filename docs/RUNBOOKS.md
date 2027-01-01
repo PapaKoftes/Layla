@@ -277,7 +277,7 @@ in-process path uses: a GBNF grammar for every tool decision (`gbnf_decoding_ena
 `chat_template_kwargs.enable_thinking=false` (`remote_disable_thinking`) so a thinking model does not spend its
 budget on hidden reasoning. A server that is not llama.cpp-like never receives these fields.
 
-- **llama.cpp `llama-server`** (b13132+ for Qwen4): start it with `--reasoning off`.
+- **llama.cpp `llama-server`** (b13132+ for Qwen4): start it with `--reasoning off` (and `--reasoning-budget 0` for gpt-oss / jinx, which ignore `--reasoning off`; the managed server adds it when the binary lists it).
 - **Basalt** (Blackwell / sm_120 GPUs; MIT; official Qwen4 NVFP4 pack): needs the CUDA 13 runtime DLLs
   (`cudart64_13.dll`, `cublas64_13.dll`, `cublasLt64_13.dll`) on `PATH` and a v2 config whose `server`
   block sets `"gbnf-grammar": "on"` (off by default: grammar requests are then answered 400, and Layla stops
